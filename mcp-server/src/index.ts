@@ -53,7 +53,7 @@ server.tool(
         z.object({
           frame: z.string().describe('Tiêu đề hoặc ID của Frame chứa node này'),
           role: z.string().describe('Tên hoặc ID của Role/Swimlane sở hữu node này'),
-          title: z.string().describe('Tiêu đề ngắn gọn của nhiệm vụ / bước xử lý (ví dụ: "Nhập thông tin giao hàng")'),
+          title: z.string().describe('Tiêu đề ngắn gọn của nhiệm vụ / bước xử lý, tối đa 35 ký tự (ví dụ: "Nhập thông tin giao hàng")'),
           customLabel: z.string().optional().describe('Mô tả chi tiết nội dung hoặc payload của bước này'),
           column: z
             .number()
@@ -90,7 +90,7 @@ server.tool(
         z.object({
           from: z.string().describe('Tiêu đề hoặc ID của node nguồn'),
           to: z.string().describe('Tiêu đề hoặc ID của node đích'),
-          label: z.string().optional().describe('Nội dung tin nhắn / dữ liệu truyền đi (ví dụ: "POST /orders", "OTP SMS", "200 OK")'),
+          label: z.string().optional().describe('Nhãn thông điệp / dữ liệu truyền đi, chỉ 2-3 từ (ví dụ: "Gửi duyệt", "200 OK", "POST /orders")'),
           flowType: z.enum(['solid', 'dashed', 'dotted']).optional().default('solid').describe('Kiểu nét vẽ: solid (liền), dashed (đứt), dotted (chấm)'),
           color: z.string().optional().describe('Màu sắc riêng cho đường nối (mã hex)'),
         })
@@ -241,7 +241,7 @@ server.tool(
   {
     frame: z.string().describe('Tiêu đề hoặc ID của Frame'),
     role: z.string().describe('Tên hoặc ID của Role / Làn bơi'),
-    title: z.string().describe('Tiêu đề nhiệm vụ'),
+    title: z.string().describe('Tiêu đề nhiệm vụ, tối đa 35 ký tự'),
     customLabel: z.string().optional().describe('Mô tả chi tiết / ghi chú cho nhiệm vụ'),
     column: z.number().optional().describe('Chỉ số cột (0, 1, 2...) trong frame để căn thẳng đứng với node ở làn khác'),
     cornerSymbol: z.enum(['user-action', 'bot', 'check', 'timer', 'none']).optional().default('user-action'),
@@ -267,7 +267,7 @@ server.tool(
   {
     from: z.string().describe('Tiêu đề hoặc ID của node nguồn'),
     to: z.string().describe('Tiêu đề hoặc ID của node đích'),
-    label: z.string().optional().describe('Nhãn thông điệp / payload truyền qua luồng'),
+    label: z.string().optional().describe('Nhãn thông điệp / payload truyền qua luồng, chỉ 2-3 từ (ví dụ: "Gửi duyệt")'),
     flowType: z.enum(['solid', 'dashed', 'dotted']).optional().default('solid'),
     color: z.string().optional().describe('Mã màu Hex cho dây nối'),
     filePath: z.string().optional(),
@@ -422,8 +422,8 @@ server.resource(
 ## 2. Quy Tắc Thiết Kế Sơ Đồ Đẹp:
 - Đặt tên Role ngắn gọn, đại diện cho thực thể chịu trách nhiệm.
 - Chia quy trình thành 2 - 5 Frame hợp lý theo thứ tự tiến trình nghiệp vụ.
-- Đặt tên Node là động từ + danh từ (ví dụ: "Nhập thông tin thanh toán", "Xác thực OTP", "Trừ tiền tài khoản").
-- Ghi rõ nội dung giao tiếp trên Edge (ví dụ: "POST /checkout", "200 OK", "Token JWT").
+- Đặt tên Node là động từ + danh từ (ví dụ: "Nhập thông tin thanh toán", "Xác thực OTP", "Trừ tiền tài khoản"), tối đa 35 ký tự.
+- Ghi rõ nội dung giao tiếp trên Edge bằng 2-3 từ (ví dụ: "Gửi duyệt" thay vì "trình duyệt", "200 OK", "POST /checkout").
 `,
       },
     ],

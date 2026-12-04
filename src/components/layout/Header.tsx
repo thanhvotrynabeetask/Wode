@@ -199,7 +199,7 @@ export const Header: React.FC = () => {
 
   return (
     <>
-      <header className="h-12 bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-800 flex items-center px-4 gap-3 shrink-0 z-[60]">
+      <header className="min-h-12 bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-800 flex flex-wrap items-center px-4 py-1.5 gap-x-3 gap-y-1.5 shrink-0 z-[60]">
         {/* Hidden File Input for Open / Import */}
         <input
           type="file"

@@ -27,6 +27,7 @@ import {
   buildManualPoints,
   extractWaypoints,
 } from './EdgeRouter';
+import { wrapTextToLines, labelPillSize } from './textMetrics';
 
 export type { Point } from './EdgeRouter';
 export {
@@ -39,6 +40,24 @@ export {
   buildManualPoints,
   extractWaypoints,
 };
+
+// ---------------------------------------------------------------------------
+// Layout tuning (see DESIGN_SYSTEM.md — spacing grid is a multiple of 8).
+// ---------------------------------------------------------------------------
+/** Font sizes used for node text wrap estimation (px). */
+const NODE_TITLE_FONT = 12;
+const NODE_LABEL_FONT = 11;
+/** Total horizontal padding inside a node card (content width = width - this). */
+const NODE_H_PADDING = 16;
+/** Vertical gap between two adjacent swimlanes so bidirectional arrows have room (spec A: 110-120px). */
+const SWIMLANE_GAP = 112;
+/** Stage frame padding (spec B: 20-24px) + title badge height reserved above the top node. */
+const FRAME_PADDING_X = 20;
+const FRAME_PADDING_TOP = 20;
+const FRAME_PADDING_BOTTOM = 24;
+const FRAME_BADGE_HEIGHT = 24;
+/** Minimum horizontal offset separating the two axes of a bidirectional edge pair. */
+const BIDIRECTIONAL_MIN_AXIS_OFFSET = 48;
 
 export interface LayoutDiagramHeader {
   id: string;
@@ -192,32 +211,38 @@ export class LayoutEngine {
   public static calculate(schema: ProjectSchema, expandedListings: Set<string> = new Set()): LayoutResult {
     const defaultNodeWidth = CANVAS_DEFAULTS.NODE_WIDTH;
     const laneHeaderWidth = 180;
-    const frameGap = 36;
+    // Stage gap must clear the frame's own 20px padding on both sides plus the
+    // label pills that straddle stage boundaries (spec A/B): with 36px the stage
+    // frames overlapped and inter-stage message pills collided.
+    const frameGap = 112;
     const nodeGapX = schema.settings.horizontal_spacing !== undefined ? schema.settings.horizontal_spacing : 40;
     const startX = laneHeaderWidth + 24;
 
-    // Dynamic node height helper
-    const computeNodeHeight = (nodeInst: typeof schema.frames[0]['nodes'][0]): number => {
+    // Dynamic node height helper — wraps text by card width, not by character count.
+    const computeNodeHeight = (
+      nodeInst: typeof schema.frames[0]['nodes'][0],
+      resolvedTitle: string,
+      nodeWidth: number
+    ): number => {
       const customLabel = nodeInst.custom_label || '';
-      const title = nodeInst.title || '';
-      let height = CANVAS_DEFAULTS.NODE_HEIGHT; // base height (64px)
+      const contentWidth = Math.max(40, nodeWidth - NODE_H_PADDING);
 
-      // If title wraps into 2 lines (more than ~20 characters or has newline)
-      if (title.length > 20 || title.includes('\n')) {
-        height += 14;
-      }
+      const titleLines = wrapTextToLines(resolvedTitle, contentWidth, NODE_TITLE_FONT);
+      const labelLines = customLabel
+        ? wrapTextToLines(customLabel, contentWidth, NODE_LABEL_FONT)
+        : [];
 
-      if (customLabel) {
-        const lines = customLabel.split('\n');
-        let visualLineCount = 0;
-        for (const line of lines) {
-          // Each line takes at least 1 visual row; if line exceeds ~22 chars, estimate wrapping rows
-          visualLineCount += Math.max(1, Math.ceil(line.length / 22));
-        }
-        // If title also wraps, give extra breathing room for the label
-        const titleWrapped = title.length > 20 || title.includes('\n');
-        height += visualLineCount * 14 + (titleWrapped ? 6 : 0);
-      }
+      const PAD_V = 8;
+      const TITLE_LINE_HEIGHT = 16;
+      const LABEL_LINE_HEIGHT = 14;
+      const BLOCK_GAP = 6;
+
+      const titleBlock = Math.max(1, titleLines.length) * TITLE_LINE_HEIGHT;
+      // Without a note the renderer still reserves one hint line.
+      const labelBlock = labelLines.length > 0 ? BLOCK_GAP + labelLines.length * LABEL_LINE_HEIGHT : 16;
+
+      let height = PAD_V * 2 + titleBlock + labelBlock;
+
       if (
         nodeInst.listings &&
         nodeInst.listings.length > 0 &&
@@ -228,7 +253,7 @@ export class LayoutEngine {
       if (nodeInst.custom_height !== undefined && nodeInst.custom_height > 0) {
         return Math.max(height, nodeInst.custom_height);
       }
-      return height;
+      return Math.max(height, CANVAS_DEFAULTS.NODE_HEIGHT);
     };
 
     // Node width helper
@@ -319,7 +344,7 @@ export class LayoutEngine {
           diag.nodes.forEach((n) => {
             const tpl = templateMap.get(n.base_id);
             const roleId = resolveRoleId(n, tpl);
-            const h = computeNodeHeight(n);
+            const h = computeNodeHeight(n, tpl?.title || n.title, computeNodeWidth(n));
             const curMax = roleMaxHeightMap.get(roleId) || CANVAS_DEFAULTS.NODE_HEIGHT;
             if (h > curMax) roleMaxHeightMap.set(roleId, h);
           });
@@ -329,7 +354,7 @@ export class LayoutEngine {
           frame.nodes.forEach((n) => {
             const tpl = templateMap.get(n.base_id);
             const roleId = resolveRoleId(n, tpl);
-            const h = computeNodeHeight(n);
+            const h = computeNodeHeight(n, tpl?.title || n.title, computeNodeWidth(n));
             const curMax = roleMaxHeightMap.get(roleId) || CANVAS_DEFAULTS.NODE_HEIGHT;
             if (h > curMax) roleMaxHeightMap.set(roleId, h);
           });
@@ -337,7 +362,7 @@ export class LayoutEngine {
 
         diagRoles.forEach((role, rIdx) => {
           const maxNodeH = roleMaxHeightMap.get(role.id) || CANVAS_DEFAULTS.NODE_HEIGHT;
-          let laneHeight = Math.max(CANVAS_DEFAULTS.LANE_MIN_HEIGHT, maxNodeH + 48);
+          let laneHeight = Math.max(CANVAS_DEFAULTS.LANE_MIN_HEIGHT, maxNodeH + SWIMLANE_GAP);
           if (role.custom_height !== undefined && role.custom_height > 0) {
             laneHeight = Math.max(laneHeight, role.custom_height);
           }
@@ -372,8 +397,8 @@ export class LayoutEngine {
           const role = roleMap.get(roleId);
           const laneInfo = roleYMap.get(roleId) || { y: diagramSwimlanesStartY, height: 130 };
 
-          const nodeHeight = computeNodeHeight(nodeInst);
           const nodeWidth = computeNodeWidth(nodeInst);
+          const nodeHeight = computeNodeHeight(nodeInst, tpl?.title || nodeInst.title, nodeWidth);
 
           const defaultX = startX + nIdx * (nodeWidth + nodeGapX);
           const nodeX = nodeInst.custom_x !== undefined ? nodeInst.custom_x : defaultX;
@@ -531,6 +556,10 @@ export class LayoutEngine {
       diag.frames.forEach((frame) => {
         const frameStartX = frame.custom_x !== undefined ? frame.custom_x : currentFrameX;
         let frameContentWidth = 0;
+        let frameMinX = Infinity;
+        let frameMaxX = -Infinity;
+        let frameMinY = Infinity;
+        let frameMaxY = -Infinity;
 
         if (frame.nodes.length === 0) {
           frameContentWidth = defaultNodeWidth + 30;
@@ -548,8 +577,8 @@ export class LayoutEngine {
             const role = roleMap.get(roleId);
             const laneInfo = roleYMap.get(roleId) || { y: diagramSwimlanesStartY, height: 130 };
 
-            const nodeHeight = computeNodeHeight(nodeInst);
             const nodeWidth = computeNodeWidth(nodeInst);
+            const nodeHeight = computeNodeHeight(nodeInst, tpl?.title || nodeInst.title, nodeWidth);
 
             const col = nodeInst.column !== undefined ? nodeInst.column : (autoColMap.get(nodeInst.instance_id) ?? nIdx);
             const defaultX = frameStartX + col * (nodeWidth + nodeGapX);
@@ -591,6 +620,10 @@ export class LayoutEngine {
             if (nodeX + nodeWidth > maxNodeRightX) {
               maxNodeRightX = nodeX + nodeWidth;
             }
+            frameMinX = Math.min(frameMinX, nodeX);
+            frameMaxX = Math.max(frameMaxX, nodeX + nodeWidth);
+            frameMinY = Math.min(frameMinY, nodeY);
+            frameMaxY = Math.max(frameMaxY, nodeY + nodeHeight);
           });
 
           const maxCol = Math.max(0, ...Array.from(autoColMap.values()));
@@ -603,15 +636,22 @@ export class LayoutEngine {
         }
 
         const calculatedFrameWidth = frame.custom_width ? Math.max(120, frame.custom_width) : frameContentWidth + 30;
+        const hasNodes = frame.nodes.length > 0;
+        const overlayX = hasNodes ? frameMinX - FRAME_PADDING_X : frameStartX - 15;
+        const overlayY = hasNodes ? frameMinY - FRAME_BADGE_HEIGHT - FRAME_PADDING_TOP : diagramSwimlanesStartY - 14;
+        const overlayW = hasNodes ? frameMaxX - frameMinX + FRAME_PADDING_X * 2 : calculatedFrameWidth;
+        const overlayH = hasNodes
+          ? frameMaxY - frameMinY + FRAME_BADGE_HEIGHT + FRAME_PADDING_TOP + FRAME_PADDING_BOTTOM
+          : currentLaneY - diagramSwimlanesStartY + 24;
         frameOverlays.push({
           diagramId: diag.id,
           frameId: frame.frame_id,
           title: frame.title,
           order: frame.order,
-          x: frameStartX - 15,
-          y: diagramSwimlanesStartY - 14,
-          width: calculatedFrameWidth,
-          height: currentLaneY - diagramSwimlanesStartY + 24,
+          x: overlayX,
+          y: overlayY,
+          width: overlayW,
+          height: overlayH,
         });
 
         if (frameStartX + calculatedFrameWidth > maxFrameRightX) {
@@ -771,6 +811,112 @@ export class LayoutEngine {
         { minX: laneHeaderWidth + 10, width: Math.max(1200, diagramContentRightX + 120), height: currentLaneY + 40 }
       );
 
+      // Bidirectional axis separation (spec A): when a pair A→B / B→A connects the
+      // same two nodes, the two routes are split onto two offset axes so their paths
+      // and label pills never collide. This runs after routing so it overrides any
+      // overlapping straight-line result.
+      const bidirectionalKeys = new Set<string>();
+      {
+        const pairMap = new Map<string, string[]>(); // unordered key -> route keys
+        for (const e of uniqueEdges) {
+          const key = `${e.fromInstanceId}>${e.toInstanceId}`;
+          if (!routed.has(key)) continue;
+          const [a, b] = [e.fromInstanceId, e.toInstanceId].slice().sort();
+          const pairKey = `${a}|${b}`;
+          if (!pairMap.has(pairKey)) pairMap.set(pairKey, []);
+          pairMap.get(pairKey)!.push(key);
+        }
+
+        for (const keys of pairMap.values()) {
+          if (keys.length !== 2) continue;
+          keys.forEach((k) => bidirectionalKeys.add(k));
+
+          const specs = keys
+            .map((k) => uniqueEdges.find((e) => `${e.fromInstanceId}>${e.toInstanceId}` === k))
+            .filter((e): e is RawEdgeSpec => Boolean(e));
+
+          const fwdLabelW = specs[0].label ? labelPillSize(specs[0].label).width : 0;
+          const revLabelW = specs[1].label ? labelPillSize(specs[1].label).width : 0;
+          // Keep both pills clear of each other and of the opposite axis, while
+          // staying close to the node edge. (sum of the two pill widths) / 4
+          // leaves >= 12px between pills; the spec's 48px floor is the minimum.
+          const axisOffset = Math.max(
+            BIDIRECTIONAL_MIN_AXIS_OFFSET,
+            Math.ceil((fwdLabelW + revLabelW) / 4) + 8
+          );
+
+          const fromNode = nodePositionMap.get(specs[0].fromInstanceId)!;
+          const toNode = nodePositionMap.get(specs[0].toInstanceId)!;
+          const dx = toNode.x + toNode.width / 2 - (fromNode.x + fromNode.width / 2);
+          const dy = toNode.y + toNode.height / 2 - (fromNode.y + fromNode.height / 2);
+
+          const verticallyStacked = Math.abs(dx) <= 48 && Math.abs(dy) >= 40;
+          const horizontallyAligned = Math.abs(dy) <= 40 && Math.abs(dx) >= 40;
+          if (!verticallyStacked && !horizontallyAligned) continue;
+
+          for (const spec of specs) {
+            const key = `${spec.fromInstanceId}>${spec.toInstanceId}`;
+            const route = routed.get(key);
+            if (!route) continue;
+            const from = nodePositionMap.get(spec.fromInstanceId)!;
+            const to = nodePositionMap.get(spec.toInstanceId)!;
+
+            if (verticallyStacked) {
+              const top = from.y < to.y ? from : to;
+              const bottom = from.y < to.y ? to : from;
+              const midX = (top.x + top.width / 2 + bottom.x + bottom.width / 2) / 2;
+              const topBottomY = top.y + top.height;
+              const bottomTopY = bottom.y;
+              const isDown = from.instanceId === top.instanceId;
+              const axisX = isDown ? midX - axisOffset : midX + axisOffset;
+              const cMidX = Math.round(midX);
+
+              route.points = isDown
+                ? [
+                    { x: cMidX, y: topBottomY },
+                    { x: axisX, y: topBottomY },
+                    { x: axisX, y: bottomTopY },
+                    { x: cMidX, y: bottomTopY },
+                  ]
+                : [
+                    { x: cMidX, y: bottomTopY },
+                    { x: axisX, y: bottomTopY },
+                    { x: axisX, y: topBottomY },
+                    { x: cMidX, y: topBottomY },
+                  ];
+              route.labelX = Math.round(axisX);
+              route.labelY = Math.round((topBottomY + bottomTopY) / 2);
+              route.isManual = false;
+            } else {
+              const leftNode = from.x < to.x ? from : to;
+              const rightNode = from.x < to.x ? to : from;
+              const midY = Math.round((leftNode.y + leftNode.height / 2 + (rightNode.y + rightNode.height / 2)) / 2);
+              const leftRightX = leftNode.x + leftNode.width;
+              const rightLeftX = rightNode.x;
+              const isForward = from.instanceId === leftNode.instanceId;
+              const axisY = isForward ? midY - axisOffset : midY + axisOffset;
+
+              route.points = isForward
+                ? [
+                    { x: leftRightX, y: midY },
+                    { x: leftRightX, y: axisY },
+                    { x: rightLeftX, y: axisY },
+                    { x: rightLeftX, y: midY },
+                  ]
+                : [
+                    { x: rightLeftX, y: midY },
+                    { x: rightLeftX, y: axisY },
+                    { x: leftRightX, y: axisY },
+                    { x: leftRightX, y: midY },
+                  ];
+              route.labelX = Math.round((leftRightX + rightLeftX) / 2);
+              route.labelY = Math.round(axisY);
+              route.isManual = false;
+            }
+          }
+        }
+      }
+
       uniqueEdges.forEach((edgeSpec) => {
         const routeKey = `${edgeSpec.fromInstanceId}>${edgeSpec.toInstanceId}`;
         const route = routed.get(routeKey);
@@ -810,6 +956,11 @@ export class LayoutEngine {
         });
       });
 
+      // Label anti-collision pass: keep every pill on its own path but slide it
+      // along that path until it clears other pills, node bodies and the paths of
+      // other edges (spec A: no pill may touch another pill or a foreign path).
+      this.separateEdgeLabels(diag.id, layoutNodes, layoutEdges, bidirectionalKeys);
+
       // Vertical gap before next diagram below (generous spacing for side-by-side comparison)
       currentDiagramTopY = currentLaneY + 80;
     });
@@ -835,5 +986,109 @@ export class LayoutEngine {
       canvasWidth: totalWidth,
       canvasHeight: totalHeight,
     };
+  }
+
+  /**
+   * Deterministic label de-collision (spec A). Bidirectional axis labels stay
+   * fixed on their axis; every other pill is slid along its own polyline to the
+   * nearest point that clears node bodies, already-placed pills (6px margin) and
+   * the paths of other edges. Falls back to its routed position when no candidate
+   * is free, so output stays stable.
+   */
+  private static separateEdgeLabels(
+    diagramId: string,
+    nodes: LayoutNode[],
+    edges: LayoutEdge[],
+    fixedRouteKeys: Set<string>
+  ): void {
+    interface Box {
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+    }
+    const marks = edges.filter(
+      (e) => e.diagramId === diagramId && e.label && e.label.length > 0 && e.points.length >= 2
+    );
+    if (marks.length === 0) return;
+
+    const nodeBoxes: Box[] = nodes
+      .filter((n) => n.diagramId === diagramId)
+      .map((n) => ({ x: n.x, y: n.y, w: n.width, h: n.height }));
+
+    const pillAt = (x: number, y: number, w: number): Box => ({ x: x - w / 2, y: y - 10, w, h: 20 });
+    const hits = (a: Box, b: Box, m = 0): boolean =>
+      a.x < b.x + b.w + m && a.x + a.w + m > b.x && a.y < b.y + b.h + m && a.y + a.h + m > b.y;
+
+    // Axis-aligned segment vs box (all routed segments are orthogonal).
+    // Bounds are inclusive so a path grazing the pill's bbox counts as a cut.
+    const crosses = (a: Point, b: Point, r: Box): boolean => {
+      if (Math.abs(a.y - b.y) < 0.01) {
+        return a.y >= r.y && a.y <= r.y + r.h && Math.max(a.x, b.x) >= r.x && Math.min(a.x, b.x) <= r.x + r.w;
+      }
+      return a.x >= r.x && a.x <= r.x + r.w && Math.max(a.y, b.y) >= r.y && Math.min(a.y, b.y) <= r.y + r.h;
+    };
+
+    const isClear = (self: LayoutEdge, candidate: Box): boolean => {
+      if (nodeBoxes.some((n) => hits(candidate, n, 2))) return false;
+      if (placed.some((p) => hits(candidate, p, 6))) return false;
+      for (const other of marks) {
+        if (other === self) continue;
+        for (let i = 0; i < other.points.length - 1; i++) {
+          if (crosses(other.points[i], other.points[i + 1], candidate)) return false;
+        }
+      }
+      return true;
+    };
+
+    const placed: Box[] = [];
+
+    // Fixed bidirectional-axis labels claim their spot first.
+    for (const e of marks) {
+      if (!fixedRouteKeys.has(e.routeKey)) continue;
+      const w = labelPillSize(e.label!).width;
+      placed.push(pillAt(e.labelX, e.labelY, w));
+    }
+
+    const movable = marks
+      .filter((e) => !fixedRouteKeys.has(e.routeKey))
+      .sort((a, b) => labelPillSize(b.label!).width - labelPillSize(a.label!).width);
+
+    for (const e of movable) {
+      const width = labelPillSize(e.label!).width;
+      const candidates: { x: number; y: number; distance: number }[] = [];
+      for (let i = 0; i < e.points.length - 1; i++) {
+        const a = e.points[i];
+        const b = e.points[i + 1];
+        const horizontal = Math.abs(a.y - b.y) < 0.01;
+        const len = horizontal ? Math.abs(b.x - a.x) : Math.abs(b.y - a.y);
+        if (len < 24) continue;
+        for (const t of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+          const bx = horizontal ? a.x + (b.x - a.x) * t : a.x;
+          const by = horizontal ? a.y : a.y + (b.y - a.y) * t;
+          // On the line first, then progressively further to either side so a
+          // congested stretch still gets a legible, collision-free pill.
+          for (const offset of [0, 14, 22, 30, 40]) {
+            for (const sign of offset === 0 ? [1] : [1, -1]) {
+              const x = horizontal ? bx : bx + offset * sign;
+              const y = horizontal ? by + offset * sign : by;
+              candidates.push({
+                x: Math.round(x),
+                y: Math.round(y),
+                distance: Math.hypot(x - e.labelX, y - e.labelY),
+              });
+            }
+          }
+        }
+      }
+      candidates.sort((p, q) => p.distance - q.distance);
+
+      const free = candidates.find((c) => isClear(e, pillAt(c.x, c.y, width)));
+      if (free) {
+        e.labelX = free.x;
+        e.labelY = free.y;
+      }
+      placed.push(pillAt(e.labelX, e.labelY, width));
+    }
   }
 }
