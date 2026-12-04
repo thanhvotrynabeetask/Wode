@@ -1,5 +1,101 @@
-import { ProjectSchema, Role, Frame, NodeInstance, EdgeConfig } from './types.js';
+﻿import { ProjectSchema, Role, NodeInstance, EdgeConfig } from './types.js';
 import { CANVAS_DEFAULTS } from './constants.js';
+
+// --- Deterministic text measurement (no DOM) â€” mirrors src/services/textMetrics.ts ---
+function charWidth(ch: string, fontSize: number): number {
+  const code = ch.codePointAt(0)!;
+  if (ch === ' ' || ch === '\u00A0') return fontSize * 0.32;
+  if ('ilIjJ!.:;,\'|()[]'.includes(ch)) return fontSize * 0.3;
+  if ('mwMW@'.includes(ch)) return fontSize * 0.82;
+  if (code >= 0x2e80 && code <= 0x9fff) return fontSize;
+  if (code >= 0xac00 && code <= 0xd7af) return fontSize;
+  if (/[A-Z0-9]/.test(ch)) return fontSize * 0.62;
+  if (/[a-z]/.test(ch)) return fontSize * 0.52;
+  return fontSize * 0.5;
+}
+function textWidth(text: string, fontSize: number): number {
+  let w = 0;
+  for (const ch of text) w += charWidth(ch, fontSize);
+  return w;
+}
+function wrapLines(text: string, maxWidth: number, fontSize: number): string[] {
+  const out: string[] = [];
+  for (const para of String(text ?? '').split('\n')) {
+    if (para.length === 0) {
+      out.push('');
+      continue;
+    }
+    const words = para.split(' ');
+    let line = '';
+    for (const word of words) {
+      const cand = line.length === 0 ? word : `${line} ${word}`;
+      if (line.length > 0 && textWidth(cand, fontSize) > maxWidth) {
+        out.push(line);
+        line = word;
+      } else {
+        line = cand;
+      }
+      while (line.length > 0 && textWidth(line, fontSize) > maxWidth) {
+        let cut = line.length - 1;
+        while (cut > 0 && textWidth(line.slice(0, cut), fontSize) > maxWidth) cut--;
+        if (cut <= 0) cut = 1;
+        out.push(line.slice(0, cut));
+        line = line.slice(cut);
+      }
+    }
+    if (line.length > 0) out.push(line);
+  }
+  return out;
+}
+
+const NODE_TITLE_FONT = 13;
+const NODE_LABEL_FONT = 11;
+const NODE_H_PADDING = 16;
+const SWIMLANE_GAP = 112; // spec: 110-120px between swimlanes
+const FRAME_PADDING_X = 20;
+const FRAME_PADDING_TOP = 20;
+const FRAME_PADDING_BOTTOM = 24;
+const FRAME_BADGE_HEIGHT = 24;
+const BIDIRECTIONAL_MIN_AXIS_OFFSET = 48;
+/** Minimum gap between two stage frames so pills that straddle stages never overlap. */
+const MIN_STAGE_GAP = 112;
+
+/** Pill box for an edge message label (same formula as the SVG renderer). */
+function pillSize(text: string): { width: number; height: number } {
+  return { width: Math.max(48, Math.round(text.length * 7.5 + 24)), height: 22 };
+}
+
+/** Samples a cubic BÃ©zier into a polyline so the geometric validator can reason about it. */
+function sampleCubic(
+  p0: LayoutPoint,
+  cp1: LayoutPoint,
+  cp2: LayoutPoint,
+  p1: LayoutPoint,
+  steps = 12
+): LayoutPoint[] {
+  const pts: LayoutPoint[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const u = 1 - t;
+    pts.push({
+      x: u * u * u * p0.x + 3 * u * u * t * cp1.x + 3 * u * t * t * cp2.x + t * t * t * p1.x,
+      y: u * u * u * p0.y + 3 * u * u * t * cp1.y + 3 * u * t * t * cp2.y + t * t * t * p1.y,
+    });
+  }
+  return pts;
+}
+
+/** Height of a node card from its wrapped title + note (spec C). */
+function computeNodeHeight(node: NodeInstance, width: number): number {
+  const title = node.title || '';
+  const label = node.custom_label || '';
+  const contentWidth = Math.max(40, width - NODE_H_PADDING);
+  const titleLines = wrapLines(title, contentWidth, NODE_TITLE_FONT);
+  const labelLines = label ? wrapLines(label, contentWidth, NODE_LABEL_FONT) : [];
+  const height =
+    16 + Math.max(1, titleLines.length) * 17 + (labelLines.length > 0 ? 4 + labelLines.length * 14 : 14);
+  return node.custom_height || Math.max(height, CANVAS_DEFAULTS.NODE_MIN_HEIGHT);
+}
 
 export interface LayoutPoint {
   x: number;
@@ -51,9 +147,13 @@ export interface LayoutEdge {
   flowType: string;
   color?: string;
   pathD: string;
+  /** Polyline (curves sampled) used by the geometric validator and label fitting. */
+  points: LayoutPoint[];
   labelX: number;
   labelY: number;
   isMacro: boolean;
+  /** True when the edge is half of an Aâ†’B / Bâ†’A pair split onto two axes. */
+  isBidirectionalAxis?: boolean;
 }
 
 export interface DiagramLayout {
@@ -86,13 +186,14 @@ export class DiagramEngine {
         (f.nodes || []).forEach((n) => {
           const roleId = n.assigned_role_id || this.getRoleForNode(n, schema);
           if (roleId === role.id) {
-            const h = n.custom_height || (n.custom_label ? 80 : CANVAS_DEFAULTS.NODE_MIN_HEIGHT);
+            const w = n.custom_width || CANVAS_DEFAULTS.NODE_WIDTH;
+            const h = computeNodeHeight(n, w);
             if (h > maxNodeHeight) maxNodeHeight = h;
           }
         });
       });
 
-      const laneHeight = role.custom_height || Math.max(CANVAS_DEFAULTS.SWIMLANE_MIN_HEIGHT, maxNodeHeight + 60);
+      const laneHeight = role.custom_height || Math.max(CANVAS_DEFAULTS.SWIMLANE_MIN_HEIGHT, maxNodeHeight + SWIMLANE_GAP);
       swimlanes.push({
         roleId: role.id,
         roleName: role.name,
@@ -129,13 +230,13 @@ export class DiagramEngine {
       } else {
         // Calculate auto-columns for nodes in this frame:
         // Consecutive nodes in DIFFERENT lanes align vertically in the same column unless obstructed
-        const autoColMap = this.computeAutoColumns(frameNodes, frame.edges_config || [], roles, roleIndexMap, schema);
+        const autoColMap = this.computeAutoColumns(frameNodes, frame.edges_config || [], roleIndexMap, schema);
 
         frameNodes.forEach((node) => {
           const roleId = node.assigned_role_id || this.getRoleForNode(node, schema);
           const lane = swimlanes.find((l) => l.roleId === roleId) || swimlanes[0];
           const nodeWidth = node.custom_width || CANVAS_DEFAULTS.NODE_WIDTH;
-          const nodeHeight = node.custom_height || (node.custom_label ? 74 : CANVAS_DEFAULTS.NODE_MIN_HEIGHT);
+          const nodeHeight = computeNodeHeight(node, nodeWidth);
 
           const col = node.column !== undefined ? node.column : (autoColMap.get(node.instance_id) ?? 0);
           const defaultX = frameStartX + col * (nodeWidth + spacing);
@@ -152,7 +253,7 @@ export class DiagramEngine {
             frameId: frame.frame_id,
             frameTitle: frame.title,
             roleId: roleId,
-            roleName: role?.name || 'Chưa gán',
+            roleName: role?.name || 'ChÆ°a gÃ¡n',
             color: role?.color || '#3B82F6',
             title: node.title,
             customLabel: node.custom_label,
@@ -173,17 +274,34 @@ export class DiagramEngine {
         }
       }
 
+      // Stage frame hugs its nodes' bounding box (spec B).
+      const frameNodesLayout = layoutNodes.filter((n) => n.frameId === frame.frame_id);
+      let frameX = frameStartX - CANVAS_DEFAULTS.FRAME_PADDING_HORIZONTAL;
+      let frameY = 10;
+      let frameW = Math.max(frameWidth, currentX - frameStartX + CANVAS_DEFAULTS.FRAME_PADDING_HORIZONTAL);
+      let frameH = totalHeight - 20;
+      if (frameNodesLayout.length > 0) {
+        const minX = Math.min(...frameNodesLayout.map((n) => n.x));
+        const maxX = Math.max(...frameNodesLayout.map((n) => n.x + n.width));
+        const minY = Math.min(...frameNodesLayout.map((n) => n.y));
+        const maxY = Math.max(...frameNodesLayout.map((n) => n.y + n.height));
+        frameX = minX - FRAME_PADDING_X;
+        frameY = minY - FRAME_BADGE_HEIGHT - FRAME_PADDING_TOP;
+        frameW = maxX - minX + FRAME_PADDING_X * 2;
+        frameH = maxY - minY + FRAME_BADGE_HEIGHT + FRAME_PADDING_TOP + FRAME_PADDING_BOTTOM;
+      }
+
       layoutFrames.push({
         frameId: frame.frame_id,
         title: frame.title,
         order: frame.order,
-        x: frameStartX - CANVAS_DEFAULTS.FRAME_PADDING_HORIZONTAL,
-        y: 10,
-        width: Math.max(frameWidth, currentX - frameStartX + CANVAS_DEFAULTS.FRAME_PADDING_HORIZONTAL),
-        height: totalHeight - 20,
+        x: frameX,
+        y: frameY,
+        width: frameW,
+        height: frameH,
       });
 
-      currentX += spacing;
+      currentX += Math.max(spacing, MIN_STAGE_GAP);
     });
 
     const totalWidth = Math.max(currentX + 100, 1200);
@@ -196,9 +314,12 @@ export class DiagramEngine {
 
     // Index all forward edges to identify bidirectional return pairs
     const allEdgePairs = new Set<string>();
+    const edgeLabelWidth = new Map<string, number>();
     frames.forEach((frame) => {
       (frame.edges_config || []).forEach((edge) => {
-        allEdgePairs.add(`${edge.from_instance}>${edge.to_instance}`);
+        const key = `${edge.from_instance}>${edge.to_instance}`;
+        allEdgePairs.add(key);
+        edgeLabelWidth.set(key, edge.message_label ? pillSize(edge.message_label).width : 0);
       });
     });
 
@@ -211,21 +332,88 @@ export class DiagramEngine {
         const isMacro = fromNode.frameId !== toNode.frameId;
         const fromCenterX = fromNode.x + fromNode.width / 2;
         const toCenterX = toNode.x + toNode.width / 2;
+        const fromCenterY = fromNode.y + fromNode.height / 2;
+        const toCenterY = toNode.y + toNode.height / 2;
         const isVerticallyAligned = Math.abs(fromCenterX - toCenterX) <= 24;
 
-        // Check if this edge is a return in a bidirectional pair (e.g. A->B forward, B->A return)
-        const isBidirectionalReturn = allEdgePairs.has(`${edge.to_instance}>${edge.from_instance}`) &&
-          (fromNode.x > toNode.x || (fromNode.x === toNode.x && edge.flow_type === 'dashed'));
+        // Bidirectional pair: split onto two offset axes (spec A).
+        const hasReverse = allEdgePairs.has(`${edge.to_instance}>${edge.from_instance}`);
+        const verticallyStacked = Math.abs(fromCenterX - toCenterX) <= 48 && Math.abs(toCenterY - fromCenterY) >= 40;
+        const horizontallyAligned = Math.abs(toCenterY - fromCenterY) <= 40 && Math.abs(toCenterX - fromCenterX) >= 40;
+        const fwdW = edgeLabelWidth.get(`${edge.from_instance}>${edge.to_instance}`) || 0;
+        const revW = edgeLabelWidth.get(`${edge.to_instance}>${edge.from_instance}`) || 0;
+        // Both pills must stay >= 12px apart and clear of the opposite axis.
+        const axisOffset = Math.max(
+          BIDIRECTIONAL_MIN_AXIS_OFFSET,
+          Math.ceil((fwdW + revW) / 4) + 8
+        );
 
         let pathD: string;
         let labelX: number;
         let labelY: number;
+        let pts: LayoutPoint[];
 
-        if (isVerticallyAligned && toNode.y > fromNode.y) {
+        if (hasReverse && verticallyStacked) {
+          // Downward edge on the left axis, upward edge on the right axis.
+          const top = fromNode.y < toNode.y ? fromNode : toNode;
+          const bottom = fromNode.y < toNode.y ? toNode : fromNode;
+          const midX = Math.round(top.x + top.width / 2 + (bottom.x + bottom.width / 2)) / 2;
+          const cMidX = Math.round(midX);
+          const topBottomY = top.y + top.height;
+          const bottomTopY = bottom.y;
+          const isDown = fromNode.instanceId === top.instanceId;
+          const axisX = isDown ? midX - axisOffset : midX + axisOffset;
+
+          pts = isDown
+            ? [
+                { x: cMidX, y: topBottomY },
+                { x: axisX, y: topBottomY },
+                { x: axisX, y: bottomTopY },
+                { x: cMidX, y: bottomTopY },
+              ]
+            : [
+                { x: cMidX, y: bottomTopY },
+                { x: axisX, y: bottomTopY },
+                { x: axisX, y: topBottomY },
+                { x: cMidX, y: topBottomY },
+              ];
+          pathD = `M ${pts.map((p) => `${p.x} ${p.y}`).join(' L ')}`;
+          labelX = Math.round(axisX);
+          labelY = Math.round((topBottomY + bottomTopY) / 2);
+        } else if (hasReverse && horizontallyAligned) {
+          const leftNode = fromNode.x < toNode.x ? fromNode : toNode;
+          const rightNode = fromNode.x < toNode.x ? toNode : fromNode;
+          const midY = Math.round((leftNode.y + leftNode.height / 2 + (rightNode.y + rightNode.height / 2)) / 2);
+          const leftRightX = leftNode.x + leftNode.width;
+          const rightLeftX = rightNode.x;
+          const isForward = fromNode.instanceId === leftNode.instanceId;
+          const axisY = isForward ? midY - axisOffset : midY + axisOffset;
+
+          pts = isForward
+            ? [
+                { x: leftRightX, y: midY },
+                { x: leftRightX, y: axisY },
+                { x: rightLeftX, y: axisY },
+                { x: rightLeftX, y: midY },
+              ]
+            : [
+                { x: rightLeftX, y: midY },
+                { x: rightLeftX, y: axisY },
+                { x: leftRightX, y: axisY },
+                { x: leftRightX, y: midY },
+              ];
+          pathD = `M ${pts.map((p) => `${p.x} ${p.y}`).join(' L ')}`;
+          labelX = Math.round((leftRightX + rightLeftX) / 2);
+          labelY = Math.round(axisY);
+        } else if (isVerticallyAligned && toNode.y > fromNode.y) {
           // Direct straight vertical flow: top to bottom
           const alignX = Math.round((fromCenterX + toCenterX) / 2);
           const startY = fromNode.y + fromNode.height;
           const endY = toNode.y;
+          pts = [
+            { x: alignX, y: startY },
+            { x: alignX, y: endY },
+          ];
           pathD = `M ${alignX} ${startY} L ${alignX} ${endY}`;
           labelX = alignX;
           labelY = Math.round((startY + endY) / 2);
@@ -234,35 +422,43 @@ export class DiagramEngine {
           const alignX = Math.round((fromCenterX + toCenterX) / 2);
           const startY = fromNode.y;
           const endY = toNode.y + toNode.height;
+          pts = [
+            { x: alignX, y: startY },
+            { x: alignX, y: endY },
+          ];
           pathD = `M ${alignX} ${startY} L ${alignX} ${endY}`;
           labelX = alignX;
           labelY = Math.round((startY + endY) / 2);
-        } else if (isBidirectionalReturn || (toNode.x < fromNode.x && edge.flow_type === 'dashed')) {
-          // Backward / loopback flow (e.g. reject, sửa code):
-          // Arch upward above the lane so it never overlaps the forward line or labels
+        } else if (toNode.x < fromNode.x && edge.flow_type === 'dashed') {
+          // Backward / loopback flow (e.g. reject, sá»­a code): arch upward
           const sourcePoint = { x: fromNode.x + fromNode.width / 2, y: fromNode.y };
           const targetPoint = { x: toNode.x + toNode.width / 2, y: toNode.y };
           const archHeight = Math.max(35, Math.abs(targetPoint.x - sourcePoint.x) * 0.15);
-          const cp1x = sourcePoint.x - 20;
-          const cp1y = sourcePoint.y - archHeight;
-          const cp2x = targetPoint.x + 20;
-          const cp2y = targetPoint.y - archHeight;
+          const cp1 = { x: sourcePoint.x - 20, y: sourcePoint.y - archHeight };
+          const cp2 = { x: targetPoint.x + 20, y: targetPoint.y - archHeight };
 
-          pathD = `M ${sourcePoint.x} ${sourcePoint.y} C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${targetPoint.x} ${targetPoint.y}`;
+          pts = sampleCubic(sourcePoint, cp1, cp2, targetPoint);
+          pathD = `M ${sourcePoint.x} ${sourcePoint.y} C ${cp1.x} ${cp1.y}, ${cp2.x} ${cp2.y}, ${targetPoint.x} ${targetPoint.y}`;
           labelX = Math.round((sourcePoint.x + targetPoint.x) / 2);
-          labelY = Math.round((cp1y + cp2y) / 2 - 8);
+          labelY = Math.round((cp1.y + cp2.y) / 2 - 8);
         } else {
-          // Standard forward flow
-          const sourcePoint = { x: fromNode.x + fromNode.width, y: fromNode.y + fromNode.height / 2 };
-          const targetPoint = { x: toNode.x, y: toNode.y + toNode.height / 2 };
-
-          const dx = targetPoint.x - sourcePoint.x;
-          const cp1x = sourcePoint.x + Math.max(30, dx * 0.4);
-          const cp1y = sourcePoint.y;
-          const cp2x = targetPoint.x - Math.max(30, dx * 0.4);
-          const cp2y = targetPoint.y;
-
-          pathD = `M ${sourcePoint.x} ${sourcePoint.y} C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${targetPoint.x} ${targetPoint.y}`;
+          // Standard forward flow: orthogonal Z. Turn vertical right after the
+          // source port so the run never sweeps through a node that sits between
+          // the two stages (the old straight BÃ©zier did exactly that).
+          const sourcePoint = { x: fromNode.x + fromNode.width, y: fromCenterY };
+          const targetPoint = { x: toNode.x, y: toCenterY };
+          if (Math.abs(sourcePoint.y - targetPoint.y) < 1) {
+            pts = [sourcePoint, targetPoint];
+          } else {
+            const channelX = Math.round(sourcePoint.x + 20);
+            pts = [
+              sourcePoint,
+              { x: channelX, y: sourcePoint.y },
+              { x: channelX, y: targetPoint.y },
+              targetPoint,
+            ];
+          }
+          pathD = `M ${pts.map((p) => `${p.x} ${p.y}`).join(' L ')}`;
           labelX = Math.round((sourcePoint.x + targetPoint.x) / 2);
           labelY = Math.round((sourcePoint.y + targetPoint.y) / 2);
         }
@@ -276,27 +472,17 @@ export class DiagramEngine {
           flowType: edge.flow_type || 'solid',
           color: edge.color,
           pathD,
+          points: pts,
           labelX,
           labelY,
           isMacro,
+          isBidirectionalAxis: hasReverse && (verticallyStacked || horizontallyAligned),
         });
       });
     });
 
-    // Label anti-collision pass: separate overlapping edge labels
-    for (let i = 0; i < layoutEdges.length; i++) {
-      for (let j = i + 1; j < layoutEdges.length; j++) {
-        const e1 = layoutEdges[i];
-        const e2 = layoutEdges[j];
-        if (e1.label && e2.label) {
-          const dx = Math.abs(e1.labelX - e2.labelX);
-          const dy = Math.abs(e1.labelY - e2.labelY);
-          if (dx < 50 && dy < 25) {
-            e2.labelY += 24;
-          }
-        }
-      }
-    }
+    // Keep every pill on its own path while clearing other pills, nodes and paths.
+    this.separateEdgeLabels(layoutEdges, layoutNodes);
 
     return {
       width: totalWidth,
@@ -316,7 +502,6 @@ export class DiagramEngine {
   private static computeAutoColumns(
     frameNodes: NodeInstance[],
     frameEdges: EdgeConfig[],
-    roles: Role[],
     roleIndexMap: Map<string, number>,
     schema: ProjectSchema
   ): Map<string, number> {
@@ -544,14 +729,24 @@ export class DiagramEngine {
           ? `filter="drop-shadow(0 0 8px ${n.color}66)"`
           : `filter="drop-shadow(0 2px 4px rgba(0,0,0,0.08))"`;
 
+        const titleLines = wrapLines(n.title, n.width - NODE_H_PADDING, NODE_TITLE_FONT);
+        const titleSpans = titleLines
+          .map((l, i) => `<tspan x="16"${i > 0 ? ' dy="17"' : ''}>${this.escapeXml(l)}</tspan>`)
+          .join('');
+        const labelLines = n.customLabel ? wrapLines(n.customLabel, n.width - NODE_H_PADDING, NODE_LABEL_FONT) : [];
+        const labelY = 24 + (titleLines.length - 1) * 17 + 16;
+        const labelSpans = labelLines
+          .map((l, i) => `<tspan x="16"${i > 0 ? ' dy="14"' : ''}>${this.escapeXml(l)}</tspan>`)
+          .join('');
+
         return `
         <g transform="translate(${n.x}, ${n.y})">
           <rect x="0" y="0" width="${n.width}" height="${n.height}" rx="8" fill="${palette.nodeBg}" stroke="${palette.nodeBorder}" stroke-width="1.5" ${glowFilter} />
           <rect x="0" y="0" width="5" height="${n.height}" rx="2" fill="${n.color}" />
-          <text x="16" y="24" font-size="13" font-weight="700" fill="${palette.nodeTitle}" font-family="system-ui, sans-serif">${this.escapeXml(n.title)}</text>
+          <text x="16" y="24" font-size="13" font-weight="700" fill="${palette.nodeTitle}" font-family="system-ui, sans-serif">${titleSpans}</text>
           ${
-            n.customLabel
-              ? `<text x="16" y="44" font-size="11" fill="${palette.nodeLabel}" font-family="system-ui, sans-serif">${this.escapeXml(n.customLabel)}</text>`
+            labelLines.length > 0
+              ? `<text x="16" y="${labelY}" font-size="11" fill="${palette.nodeLabel}" font-family="system-ui, sans-serif">${labelSpans}</text>`
               : ''
           }
         </g>`;
@@ -563,30 +758,34 @@ export class DiagramEngine {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${this.escapeXml(projectName)} — Wode Diagram</title>
+  <title>${this.escapeXml(projectName)} â€” Wode Diagram</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: ${palette.bodyBg}; color: ${palette.headerText}; overflow: hidden; height: 100vh; display: flex; flex-direction: column; }
-    header { background: ${palette.headerBg}; border-bottom: 1px solid ${palette.headerBorder}; padding: 12px 24px; display: flex; align-items: center; justify-content: space-between; height: 52px; }
-    .title { font-weight: 700; font-size: 16px; color: ${palette.headerText}; display: flex; align-items: center; gap: 8px; }
-    .badge { background: ${palette.badgeBg}; color: ${palette.badgeText}; font-size: 11px; padding: 3px 10px; border-radius: 9999px; font-weight: 600; }
-    .controls { display: flex; gap: 8px; }
-    .btn { background: ${palette.cardBg}; border: 1px solid ${palette.cardBorder}; color: ${palette.headerText}; padding: 6px 14px; border-radius: 6px; font-size: 12px; cursor: pointer; font-weight: 600; }
+    header { background: ${palette.headerBg}; border-bottom: 1px solid ${palette.headerBorder}; padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 52px; line-height: 1.4; }
+    .title { font-weight: 700; font-size: 16px; color: ${palette.headerText}; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+    .badge { background: ${palette.badgeBg}; color: ${palette.badgeText}; font-size: 11px; padding: 3px 10px; border-radius: 9999px; font-weight: 600; white-space: nowrap; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+    .btn { background: ${palette.cardBg}; border: 1px solid ${palette.cardBorder}; color: ${palette.headerText}; padding: 6px 14px; border-radius: 6px; font-size: 12px; cursor: pointer; font-weight: 600; white-space: nowrap; }
     .btn:hover { opacity: 0.9; }
     main { flex: 1; overflow: auto; padding: 24px; position: relative; }
     .canvas-container { background: ${palette.cardBgMain}; border-radius: 12px; border: 1px solid ${palette.cardBorderMain}; display: inline-block; min-width: 100%; min-height: 100%; padding: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
     svg { display: block; overflow: visible; }
+    @media (max-width: 640px) {
+      header { padding: 8px 12px; }
+      .title { font-size: 14px; }
+    }
   </style>
 </head>
 <body>
   <header>
     <div class="title">
-      <span>📐 ${this.escapeXml(projectName)}</span>
+      <span>ðŸ“ ${this.escapeXml(projectName)}</span>
       <span class="badge">Wode Swimlane Viewer</span>
       <span class="badge">${isDark ? 'Dark Mode' : 'Light Mode'}</span>
     </div>
     <div class="controls">
-      <button class="btn" onclick="window.print()">In / Xuất PDF</button>
+      <button class="btn" onclick="window.print()">In / Xuáº¥t PDF</button>
       <button class="btn" onclick="copyJsonSource()">Copy JSON</button>
     </div>
   </header>
@@ -614,15 +813,121 @@ ${jsonSource}
   <script>
     function copyJsonSource() {
       const data = document.getElementById('workflow-source-data').textContent.trim();
-      navigator.clipboard.writeText(data).then(() => alert('Đã sao chép toàn bộ JSON Wode vào bộ nhớ tạm!'));
+      navigator.clipboard.writeText(data).then(() => alert('ÄÃ£ sao chÃ©p toÃ n bá»™ JSON Wode vÃ o bá»™ nhá»› táº¡m!'));
     }
   </script>
 </body>
 </html>`;
   }
 
-  private static escapeXml(unsafe: string): string {
-    return unsafe.replace(/[<>&'"]/g, (c) => {
+  /**
+   * Deterministic label de-collision (spec A): bidirectional axis labels stay
+   * pinned; every other pill slides along its own path (with a small
+   * perpendicular search) until it clears node bodies, other pills and foreign
+   * paths. Falls back to the routed spot when nothing is free.
+   */
+  private static separateEdgeLabels(edges: LayoutEdge[], nodes: LayoutNode[]): void {
+    interface Box {
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+    }
+    const marks = edges.filter((e) => e.label && e.points.length >= 2);
+    if (marks.length === 0) return;
+
+    const nodeBoxes: Box[] = nodes.map((n) => ({ x: n.x, y: n.y, w: n.width, h: n.height }));
+    const pillAt = (x: number, y: number, w: number): Box => ({ x: x - w / 2, y: y - 11, w, h: 22 });
+    const hits = (a: Box, b: Box, m = 0): boolean =>
+      a.x < b.x + b.w + m && a.x + a.w + m > b.x && a.y < b.y + b.h + m && a.y + a.h + m > b.y;
+
+    const orient = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) =>
+      (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    const onSeg = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) =>
+      Math.min(ax, bx) <= cx && cx <= Math.max(ax, bx) && Math.min(ay, by) <= cy && cy <= Math.max(ay, by);
+    const segXSeg = (
+      ax: number, ay: number, bx: number, by: number,
+      cx: number, cy: number, dx: number, dy: number
+    ): boolean => {
+      const o1 = orient(ax, ay, bx, by, cx, cy);
+      const o2 = orient(ax, ay, bx, by, dx, dy);
+      const o3 = orient(cx, cy, dx, dy, ax, ay);
+      const o4 = orient(cx, cy, dx, dy, bx, by);
+      if (o1 * o2 < 0 && o3 * o4 < 0) return true;
+      if (o1 === 0 && onSeg(ax, ay, bx, by, cx, cy)) return true;
+      if (o2 === 0 && onSeg(ax, ay, bx, by, dx, dy)) return true;
+      if (o3 === 0 && onSeg(cx, cy, dx, dy, ax, ay)) return true;
+      if (o4 === 0 && onSeg(cx, cy, dx, dy, bx, by)) return true;
+      return false;
+    };
+    const segHitsBox = (a: LayoutPoint, b: LayoutPoint, r: Box): boolean => {
+      if (a.x > r.x && a.x < r.x + r.w && a.y > r.y && a.y < r.y + r.h) return true;
+      if (b.x > r.x && b.x < r.x + r.w && b.y > r.y && b.y < r.y + r.h) return true;
+      const x2 = r.x + r.w;
+      const y2 = r.y + r.h;
+      return (
+        segXSeg(a.x, a.y, b.x, b.y, r.x, r.y, x2, r.y) ||
+        segXSeg(a.x, a.y, b.x, b.y, x2, r.y, x2, y2) ||
+        segXSeg(a.x, a.y, b.x, b.y, x2, y2, r.x, y2) ||
+        segXSeg(a.x, a.y, b.x, b.y, r.x, y2, r.x, r.y)
+      );
+    };
+
+    const placed: Box[] = [];
+    for (const e of marks) {
+      if (!e.isBidirectionalAxis) continue;
+      const w = pillSize(e.label).width;
+      placed.push(pillAt(e.labelX, e.labelY, w));
+    }
+
+    const isClear = (self: LayoutEdge, cand: Box): boolean => {
+      if (nodeBoxes.some((n) => hits(cand, n, 2))) return false;
+      if (placed.some((p) => hits(cand, p, 6))) return false;
+      for (const other of edges) {
+        if (other === self) continue;
+        for (let i = 0; i < other.points.length - 1; i++) {
+          if (segHitsBox(other.points[i], other.points[i + 1], cand)) return false;
+        }
+      }
+      return true;
+    };
+
+    const movable = marks
+      .filter((e) => !e.isBidirectionalAxis)
+      .sort((a, b) => pillSize(b.label).width - pillSize(a.label).width);
+
+    for (const e of movable) {
+      const width = pillSize(e.label).width;
+      const candidates: { x: number; y: number; distance: number }[] = [];
+      for (let i = 0; i < e.points.length - 1; i++) {
+        const a = e.points[i];
+        const b = e.points[i + 1];
+        const horizontal = Math.abs(a.y - b.y) < 0.01;
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        if (len < 24) continue;
+        for (const t of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+          const bx = a.x + (b.x - a.x) * t;
+          const by = a.y + (b.y - a.y) * t;
+          for (const offset of [0, 14, 22, 30, 40]) {
+            for (const sign of offset === 0 ? [1] : [1, -1]) {
+              const x = horizontal ? bx : bx + offset * sign;
+              const y = horizontal ? by + offset * sign : by;
+              candidates.push({ x: Math.round(x), y: Math.round(y), distance: Math.hypot(x - e.labelX, y - e.labelY) });
+            }
+          }
+        }
+      }
+      candidates.sort((p, q) => p.distance - q.distance);
+      const free = candidates.find((c) => isClear(e, pillAt(c.x, c.y, width)));
+      if (free) {
+        e.labelX = free.x;
+        e.labelY = free.y;
+      }
+      placed.push(pillAt(e.labelX, e.labelY, width));
+    }
+  }
+
+  private static escapeXml(unsafe: string): string {    return unsafe.replace(/[<>&'"]/g, (c) => {
       switch (c) {
         case '<':
           return '&lt;';
