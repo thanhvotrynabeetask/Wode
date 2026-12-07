@@ -251,12 +251,12 @@ export class LayoutEngine {
       const labelContentWidth = Math.max(40, nodeWidth - NODE_H_PADDING);
 
       // Bold title and Vietnamese diacritics render slightly wider than base 12px/11px
-      const titleLines = wrapTextToLines(resolvedTitle, titleContentWidth, NODE_TITLE_FONT * 1.08);
+      const titleLines = wrapTextToLines(resolvedTitle, titleContentWidth, NODE_TITLE_FONT * 1.12);
       const labelLines = customLabel
-        ? wrapTextToLines(customLabel, labelContentWidth, NODE_LABEL_FONT * 1.05)
+        ? wrapTextToLines(customLabel, labelContentWidth, NODE_LABEL_FONT * 1.12)
         : [];
 
-      const PAD_V = 12;
+      const PAD_V = 14;
       const TITLE_LINE_HEIGHT = 17;
       const LABEL_LINE_HEIGHT = 16;
       const BLOCK_GAP = 6;
@@ -269,7 +269,7 @@ export class LayoutEngine {
 
       if (hasListings) {
         if (expandedListings.has(nodeInst.instance_id)) {
-          height += nodeInst.listings!.length * 16 + 10;
+          height += nodeInst.listings!.length * 20 + 14;
         } else {
           // Collapsed "N items" badge rendered at bottom of card
           height += 16;
@@ -834,7 +834,12 @@ export class LayoutEngine {
           height: n.height,
         })),
         requests,
-        { minX: laneHeaderWidth + 10, width: Math.max(1200, diagramContentRightX + 120), height: currentLaneY + 40 }
+        {
+          minX: laneHeaderWidth + 10,
+          minY: diagramSwimlanesStartY,
+          width: Math.max(1200, diagramContentRightX + 120),
+          height: currentLaneY - 4,
+        }
       );
 
       // Bidirectional axis separation (spec A): when a pair A→B / B→A connects the

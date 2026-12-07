@@ -227,7 +227,7 @@ export const SwimlaneRenderer: React.FC<SwimlaneRendererProps> = ({
 
             {/* Reorder Swimlane Up / Down buttons */}
             {onMoveRole && (
-              <g className="cursor-pointer">
+              <g data-export-ignore="true" className="cursor-pointer">
                 {/* Move Up Button */}
                 <g
                   className={idx === 0 ? 'opacity-20 pointer-events-none' : 'hover:opacity-100 opacity-60 transition-opacity cursor-pointer'}
@@ -279,6 +279,7 @@ export const SwimlaneRenderer: React.FC<SwimlaneRendererProps> = ({
             {/* Lane Resize Handle (bottom-right) */}
             {onUpdateLaneSize && (
               <rect
+                data-export-ignore="true"
                 x={lane.width - 10}
                 y={lane.y + lane.height - 10}
                 width={10}

@@ -1218,6 +1218,9 @@ export const DiagramCanvas: React.FC = () => {
 
         {/* Scalable & Pannable SVG */}
         <svg
+          id="wode-canvas-svg"
+          data-canvas-width={layout.canvasWidth}
+          data-canvas-height={layout.canvasHeight}
           width="100%"
           height="100%"
           className={`w-full h-full overflow-visible ${isPanning ? 'pointer-events-none' : ''}`}
@@ -1269,6 +1272,11 @@ export const DiagramCanvas: React.FC = () => {
             {layout.diagramHeaders.map((dh) => (
               <g
                 key={dh.id}
+                data-diagram-header="true"
+                data-diagram-id={dh.id}
+                data-diagram-order={dh.order}
+                data-diagram-title={dh.title}
+                data-diagram-y={dh.y}
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={() => {
                   setActiveDiagram(dh.id);
@@ -1326,16 +1334,16 @@ export const DiagramCanvas: React.FC = () => {
                 >
                   {t('canvas.diagramSummary', { frameCount: dh.frameCount, nodeCount: dh.nodeCount })}
                 </text>
-                {/* Status badge at right */}
+                {/* Status badge at right (interactive editor chrome only) */}
                 {dh.isActive ? (
-                  <g transform={`translate(${Math.max(dh.x + 380, dh.x + dh.width - 150)}, ${dh.y + 8})`}>
+                  <g data-export-ignore="true" transform={`translate(${Math.max(dh.x + 380, dh.x + dh.width - 150)}, ${dh.y + 8})`}>
                     <rect x={0} y={0} width={138} height={20} rx={10} fill="#3B82F6" fillOpacity={isDark ? 0.3 : 0.12} />
                     <text x={69} y={14} textAnchor="middle" fill="#2563EB" fontSize={10} fontWeight={700}>
                       {t('canvas.activeEditing')}
                     </text>
                   </g>
                 ) : (
-                  <g transform={`translate(${Math.max(dh.x + 380, dh.x + dh.width - 150)}, ${dh.y + 8})`}>
+                  <g data-export-ignore="true" transform={`translate(${Math.max(dh.x + 380, dh.x + dh.width - 150)}, ${dh.y + 8})`}>
                     <rect x={0} y={0} width={138} height={20} rx={10} fill={isDark ? '#1E293B' : '#E2E8F0'} />
                     <text x={69} y={14} textAnchor="middle" fill={isDark ? '#94A3B8' : '#64748B'} fontSize={10} fontWeight={500}>
                       {t('canvas.clickToSelect')}
@@ -1476,7 +1484,7 @@ export const DiagramCanvas: React.FC = () => {
 
           {/* Alignment Snap Guidelines when dragging with purpose */}
           {snapGuide && (
-            <g className="pointer-events-none transition-opacity duration-150">
+            <g data-export-ignore="true" className="pointer-events-none transition-opacity duration-150">
               {snapGuide.type === 'vertical' ? (
                 <g>
                   {/* Subtle luminous glow line */}
@@ -1539,21 +1547,23 @@ export const DiagramCanvas: React.FC = () => {
 
           {/* Layer 5: Manual route handles for the edge being edited */}
           {routeEditEdge && (
-            <EdgeRouteHandles
-              points={routeDrag?.edge.routeKey === routeEditEdge.routeKey ? routeDrag.previewPoints : routeEditEdge.points}
-              fromNode={layout.nodes.find((n) => n.instanceId === routeEditEdge.fromInstanceId)}
-              toNode={layout.nodes.find((n) => n.instanceId === routeEditEdge.toInstanceId)}
-              activeHandleType={routeDrag?.dragType}
-              sourceSide={routeDrag?.sourceAnchor?.side || routeEditEdge.sourceAnchor?.side || 'right'}
-              targetSide={routeDrag?.targetAnchor?.side || routeEditEdge.targetAnchor?.side || 'left'}
-              onSelectSide={(type, side) => handleSelectSide(routeEditEdge, type, side)}
-              onHandleMouseDown={(e, handleType, segmentIndex) => handleRouteHandleDown(e, routeEditEdge, handleType, segmentIndex)}
-            />
+            <g data-export-ignore="true">
+              <EdgeRouteHandles
+                points={routeDrag?.edge.routeKey === routeEditEdge.routeKey ? routeDrag.previewPoints : routeEditEdge.points}
+                fromNode={layout.nodes.find((n) => n.instanceId === routeEditEdge.fromInstanceId)}
+                toNode={layout.nodes.find((n) => n.instanceId === routeEditEdge.toInstanceId)}
+                activeHandleType={routeDrag?.dragType}
+                sourceSide={routeDrag?.sourceAnchor?.side || routeEditEdge.sourceAnchor?.side || 'right'}
+                targetSide={routeDrag?.targetAnchor?.side || routeEditEdge.targetAnchor?.side || 'left'}
+                onSelectSide={(type, side) => handleSelectSide(routeEditEdge, type, side)}
+                onHandleMouseDown={(e, handleType, segmentIndex) => handleRouteHandleDown(e, routeEditEdge, handleType, segmentIndex)}
+              />
+            </g>
           )}
 
           {/* Marquee Area Selection Zone (Ctrl+Q Rectangle Select) */}
           {marqueeState && Math.hypot(marqueeState.currentX - marqueeState.startX, marqueeState.currentY - marqueeState.startY) > 2 && (
-            <g className="pointer-events-none">
+            <g data-export-ignore="true" className="pointer-events-none">
               <rect
                 x={Math.min(marqueeState.startX, marqueeState.currentX)}
                 y={Math.min(marqueeState.startY, marqueeState.currentY)}

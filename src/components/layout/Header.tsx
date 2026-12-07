@@ -89,7 +89,14 @@ export const Header: React.FC = () => {
     setShowExportMenu(false);
     setIsExporting(true);
     try {
-      const options: ExportOptions = { darkMode };
+      const { expandedListings } = useUIStore.getState();
+      const canvasIsDark = useSettingsStore.getState().theme === 'dark';
+      const options: ExportOptions = {
+        darkMode,
+        canvasIsDark,
+        expandedListings,
+        useLiveCanvas: true,
+      };
       const fullSchema = {
         ...schema,
         diagrams: syncActiveDiagramToDiagrams(schema),

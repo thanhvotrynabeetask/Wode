@@ -73,9 +73,10 @@ export const LegendStripRenderer: React.FC<LegendStripRendererProps> = ({
                     ))}
                   </div>
 
-                  <span className={`w-px h-3.5 shrink-0 ${isDark ? 'bg-slate-700' : 'bg-gray-200'}`} />
+                  <span data-export-ignore="true" className={`w-px h-3.5 shrink-0 ${isDark ? 'bg-slate-700' : 'bg-gray-200'}`} />
 
                   <button
+                    data-export-ignore="true"
                     type="button"
                     onClick={() => onEditLegend(leg.diagramId)}
                     className={`relative inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors shrink-0 ${
@@ -92,6 +93,7 @@ export const LegendStripRenderer: React.FC<LegendStripRendererProps> = ({
                   </button>
 
                   <button
+                    data-export-ignore="true"
                     type="button"
                     onClick={() => onToggleLegend(leg.diagramId, false)}
                     className={`inline-flex items-center p-0.5 rounded transition-colors shrink-0 ${
@@ -106,6 +108,7 @@ export const LegendStripRenderer: React.FC<LegendStripRendererProps> = ({
                 </div>
               ) : (
                 <button
+                  data-export-ignore="true"
                   type="button"
                   onClick={() => {
                     if (!leg.enabled) {

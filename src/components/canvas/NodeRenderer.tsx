@@ -250,6 +250,7 @@ export const NodeRenderer: React.FC<NodeRendererProps> = ({
             {/* Listing toggle indicator */}
             {hasListings && (
               <button
+                data-export-ignore="true"
                 className="pointer-events-auto p-0.5 text-gray-400 hover:text-blue-500 transition-colors shrink-0 mt-0.5"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -272,7 +273,7 @@ export const NodeRenderer: React.FC<NodeRendererProps> = ({
           </div>
 
           {/* Bottom Area: Description / Note + Listings */}
-          <div className="flex-1 mt-1 flex flex-col justify-center min-h-0">
+          <div className={`flex-1 mt-1 flex flex-col ${hasListings && listingsExpanded ? 'justify-start' : 'justify-center'} min-h-0`}>
             {isEditing ? (
               <div
                 className="flex items-start gap-1 pointer-events-auto"
@@ -361,11 +362,11 @@ export const NodeRenderer: React.FC<NodeRendererProps> = ({
                       return (
                         <div
                           key={item.id}
-                          className={`flex items-center gap-1 text-[10px] ${
+                          className={`flex items-center gap-1 text-[10px] leading-[16px] ${
                             isDark ? 'text-slate-400' : 'text-slate-500'
                           }`}
                         >
-                          <span className="shrink-0">{symbol.icon}</span>
+                          <span className="shrink-0 leading-none inline-flex items-center">{symbol.icon}</span>
                           <span className="truncate">{item.name}</span>
                         </div>
                       );
@@ -388,6 +389,7 @@ export const NodeRenderer: React.FC<NodeRendererProps> = ({
       {/* Resize Handle (bottom-right corner) */}
       {onUpdateSize && (
         <rect
+          data-export-ignore="true"
           x={node.width - 10}
           y={node.height - 10}
           width={10}

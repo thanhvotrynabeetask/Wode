@@ -33,6 +33,7 @@ export interface RoutedEdge {
 
 export interface RouterBounds {
   minX: number;
+  minY?: number;
   width: number;
   height: number;
 }
@@ -50,7 +51,7 @@ export const STRAIGHT_ALIGN_TOLERANCE = 18;
 const TURN_COST = 5;
 const OVERLAP_COST = 14;
 const CROSSING_COST = 25;
-const PREFERRED_COLUMN_BIAS = 0.03;
+const PREFERRED_COLUMN_BIAS = 0.005;
 
 const DX = [1, 0, -1, 0];
 const DY = [0, 1, 0, -1];
@@ -690,6 +691,8 @@ function buildGrid(nodes: RouterNode[], bounds: RouterBounds): Grid {
   for (let c = 0; c < cols; c++) {
     block(c, 0);
     block(c, rows - 1);
+    for (let r = 0; r * GRID < (bounds.minY ?? 0); r++) block(c, r);
+    for (let r = Math.ceil(bounds.height / GRID); r < rows; r++) block(c, r);
   }
   for (let r = 0; r < rows; r++) {
     block(0, r);
@@ -1016,20 +1019,87 @@ function routeAutomatically(
       endSide === 'left' || endSide === 'right'
         ? { x: last.x, y: end.y }
         : { x: end.x, y: last.y };
-    const stitched = simplifyPolyline([start, startStub, ...body, endStub, end]);
+    let smoothed = simplifyPolyline([start, startStub, ...body, endStub, end]);
+
+    // Smooth away micro (< GRID) start-port jogs caused by grid rounding
+    if (smoothed.length >= 4) {
+      if (
+        (startSide === 'left' || startSide === 'right') &&
+        Math.abs(smoothed[1].x - smoothed[2].x) < 0.01 &&
+        Math.abs(smoothed[2].y - start.y) < GRID
+      ) {
+        const refY = smoothed[2].y;
+        let lastRunIdx = 2;
+        while (
+          lastRunIdx + 1 < smoothed.length - 1 &&
+          Math.abs(smoothed[lastRunIdx + 1].y - refY) < 0.01
+        ) {
+          lastRunIdx++;
+        }
+        const canMoveTail = lastRunIdx < smoothed.length - 2 || (endSide !== 'left' && endSide !== 'right');
+        if (canMoveTail) {
+          const segX1 = Math.min(start.x, smoothed[lastRunIdx].x);
+          const segX2 = Math.max(start.x, smoothed[lastRunIdx].x);
+          const clear = !obstacleNodes.some(
+            (obs) =>
+              start.y >= obs.y - NODE_PADDING &&
+              start.y <= obs.y + obs.height + NODE_PADDING &&
+              segX2 >= obs.x - NODE_PADDING &&
+              segX1 <= obs.x + obs.width + NODE_PADDING
+          );
+          if (clear) {
+            for (let k = 1; k <= lastRunIdx; k++) {
+              smoothed[k] = { x: smoothed[k].x, y: start.y };
+            }
+            smoothed = simplifyPolyline(smoothed);
+          }
+        }
+      } else if (
+        (startSide === 'top' || startSide === 'bottom') &&
+        Math.abs(smoothed[1].y - smoothed[2].y) < 0.01 &&
+        Math.abs(smoothed[2].x - start.x) < GRID
+      ) {
+        const refX = smoothed[2].x;
+        let lastRunIdx = 2;
+        while (
+          lastRunIdx + 1 < smoothed.length - 1 &&
+          Math.abs(smoothed[lastRunIdx + 1].x - refX) < 0.01
+        ) {
+          lastRunIdx++;
+        }
+        const canMoveTail = lastRunIdx < smoothed.length - 2 || (endSide !== 'top' && endSide !== 'bottom');
+        if (canMoveTail) {
+          const segY1 = Math.min(start.y, smoothed[lastRunIdx].y);
+          const segY2 = Math.max(start.y, smoothed[lastRunIdx].y);
+          const clear = !obstacleNodes.some(
+            (obs) =>
+              start.x >= obs.x - NODE_PADDING &&
+              start.x <= obs.x + obs.width + NODE_PADDING &&
+              segY2 >= obs.y - NODE_PADDING &&
+              segY1 <= obs.y + obs.height + NODE_PADDING
+          );
+          if (clear) {
+            for (let k = 1; k <= lastRunIdx; k++) {
+              smoothed[k] = { x: start.x, y: smoothed[k].y };
+            }
+            smoothed = simplifyPolyline(smoothed);
+          }
+        }
+      }
+    }
 
     // Smooth away micro (< GRID) terminal jogs by snapping the last run to exact port Y/X when clear
-    if (stitched.length >= 4) {
-      const n = stitched.length;
-      if ((endSide === 'left' || endSide === 'right') && Math.abs(stitched[n - 2].y - end.y) < GRID) {
-        const refY = stitched[n - 3].y;
+    if (smoothed.length >= 4) {
+      const n = smoothed.length;
+      if ((endSide === 'left' || endSide === 'right') && Math.abs(smoothed[n - 2].y - end.y) < GRID) {
+        const refY = smoothed[n - 3].y;
         if (Math.abs(refY - end.y) < GRID) {
           let firstRunIdx = n - 3;
-          while (firstRunIdx > 0 && Math.abs(stitched[firstRunIdx - 1].y - refY) < 0.01) {
+          while (firstRunIdx > 0 && Math.abs(smoothed[firstRunIdx - 1].y - refY) < 0.01) {
             firstRunIdx--;
           }
-          const segX1 = Math.min(stitched[firstRunIdx].x, end.x);
-          const segX2 = Math.max(stitched[firstRunIdx].x, end.x);
+          const segX1 = Math.min(smoothed[firstRunIdx].x, end.x);
+          const segX2 = Math.max(smoothed[firstRunIdx].x, end.x);
           const clear = !obstacleNodes.some(
             (obs) =>
               end.y >= obs.y - NODE_PADDING &&
@@ -1039,19 +1109,19 @@ function routeAutomatically(
           );
           if (clear) {
             for (let k = firstRunIdx; k <= n - 2; k++) {
-              stitched[k] = { x: stitched[k].x, y: end.y };
+              smoothed[k] = { x: smoothed[k].x, y: end.y };
             }
           }
         }
-      } else if ((endSide === 'top' || endSide === 'bottom') && Math.abs(stitched[n - 2].x - end.x) < GRID) {
-        const refX = stitched[n - 3].x;
+      } else if ((endSide === 'top' || endSide === 'bottom') && Math.abs(smoothed[n - 2].x - end.x) < GRID) {
+        const refX = smoothed[n - 3].x;
         if (Math.abs(refX - end.x) < GRID) {
           let firstRunIdx = n - 3;
-          while (firstRunIdx > 0 && Math.abs(stitched[firstRunIdx - 1].x - refX) < 0.01) {
+          while (firstRunIdx > 0 && Math.abs(smoothed[firstRunIdx - 1].x - refX) < 0.01) {
             firstRunIdx--;
           }
-          const segY1 = Math.min(stitched[firstRunIdx].y, end.y);
-          const segY2 = Math.max(stitched[firstRunIdx].y, end.y);
+          const segY1 = Math.min(smoothed[firstRunIdx].y, end.y);
+          const segY2 = Math.max(smoothed[firstRunIdx].y, end.y);
           const clear = !obstacleNodes.some(
             (obs) =>
               end.x >= obs.x - NODE_PADDING &&
@@ -1061,14 +1131,14 @@ function routeAutomatically(
           );
           if (clear) {
             for (let k = firstRunIdx; k <= n - 2; k++) {
-              stitched[k] = { x: end.x, y: stitched[k].y };
+              smoothed[k] = { x: end.x, y: smoothed[k].y };
             }
           }
         }
       }
     }
 
-    return straightenAlignedPolyline(simplifyPolyline(stitched), alignTol);
+    return straightenAlignedPolyline(simplifyPolyline(smoothed), alignTol);
   } else {
     return buildOrthogonalConnector(start, end, startSide, endSide);
   }
@@ -1286,10 +1356,42 @@ export function routeEdges(
   valid
     .filter((r) => !routes.has(r.key))
     .map((r) => {
+      const from = nodeById.get(r.fromId)!;
+      const to = nodeById.get(r.toId)!;
       const { start, end, startSide, endSide, hasMultiPort } = endpoints(r);
-      return { r, start, end, startSide, endSide, hasMultiPort, span: Math.abs(end.x - start.x) + Math.abs(end.y - start.y) };
+      // Route cross-lane vertical entries (e.g. bottom/top anchors) BEFORE same-row
+      // horizontal skip edges so skip edges automatically arch clear of vertical stems.
+      const hasVerticalAnchor = Boolean(
+        r.targetAnchor?.side === 'bottom' ||
+          r.targetAnchor?.side === 'top' ||
+          r.sourceAnchor?.side === 'bottom' ||
+          r.sourceAnchor?.side === 'top'
+      );
+      const isSkipOverBlocker =
+        startSide === 'right' &&
+        endSide === 'left' &&
+        nodes.some(
+          (n) =>
+            n.id !== from.id &&
+            n.id !== to.id &&
+            n.x > from.x + from.width &&
+            n.x < to.x &&
+            n.y < Math.max(from.y + from.height, to.y + to.height) &&
+            n.y + n.height > Math.min(from.y, to.y)
+        );
+      const priority = hasVerticalAnchor ? 0 : isSkipOverBlocker ? 2 : 1;
+      return {
+        r,
+        start,
+        end,
+        startSide,
+        endSide,
+        hasMultiPort,
+        priority,
+        span: Math.abs(end.x - start.x) + Math.abs(end.y - start.y),
+      };
     })
-    .sort((a, b) => a.span - b.span)
+    .sort((a, b) => a.priority - b.priority || a.span - b.span)
     .forEach(({ r, start, end, startSide, endSide, hasMultiPort }) => {
       const hasCustomAnchors = Boolean(r.sourceAnchor || r.targetAnchor);
       const obstacles = nodes.filter((n) => n.id !== r.fromId && n.id !== r.toId);

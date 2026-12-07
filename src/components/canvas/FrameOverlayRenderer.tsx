@@ -45,6 +45,7 @@ export const FrameOverlayRenderer: React.FC<FrameOverlayRendererProps> = ({
 
             {/* Invisible right-edge hover strip to easily detect hovering near the resize handle */}
             <rect
+              data-export-ignore="true"
               x={rightEdgeX - 12}
               y={frame.y}
               width={24}
@@ -94,6 +95,7 @@ export const FrameOverlayRenderer: React.FC<FrameOverlayRendererProps> = ({
 
             {/* Interactive Right-Edge Horizontal Resize Handle (Hidden by default, shown on hover or when frame is selected) */}
             <g
+              data-export-ignore="true"
               transform={`translate(${rightEdgeX}, ${midY})`}
               className={`pointer-events-auto cursor-ew-resize group/handle transition-opacity duration-200 ${
                 isSelected ? 'opacity-100' : 'opacity-0 group-hover/frame:opacity-100'
