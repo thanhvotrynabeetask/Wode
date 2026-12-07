@@ -27,6 +27,8 @@ import {
   Edit3,
   Check,
   X,
+  ExternalLink,
+  Columns,
 } from 'lucide-react';
 import { CANVAS_DEFAULTS } from '../../utils/constants';
 import { Modal } from '../common/Modal';
@@ -70,6 +72,8 @@ export const CanvasSubToolbar: React.FC<CanvasSubToolbarProps> = ({
     moveDiagram,
     updateDiagramTitle,
     setActiveDiagram,
+    splitDiagramToTab,
+    splitAllDiagramsToTabs,
     clearCanvas,
   } = useProjectStore();
 
@@ -443,6 +447,19 @@ export const CanvasSubToolbar: React.FC<CanvasSubToolbarProps> = ({
                             >
                               <Copy size={13} />
                             </button>
+                            {diagrams.length > 1 && (
+                              <button
+                                onClick={() => {
+                                  splitDiagramToTab(diag.id);
+                                  setShowDiagramPopover(false);
+                                  addToast('success', `${t('canvas.splitToTab')}: ${diag.title}`);
+                                }}
+                                className="p-1 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 rounded transition-colors"
+                                title={t('canvas.splitToTab')}
+                              >
+                                <ExternalLink size={13} />
+                              </button>
+                            )}
                             <button
                               onClick={() => {
                                 setEditingDiagId(diag.id);
@@ -480,7 +497,7 @@ export const CanvasSubToolbar: React.FC<CanvasSubToolbarProps> = ({
                 })}
               </div>
 
-              <div className="mt-2.5 pt-2 border-t border-gray-100 dark:border-slate-800 flex justify-between items-center text-[11px]">
+              <div className="mt-2.5 pt-2 border-t border-gray-100 dark:border-slate-800 flex justify-between items-center text-[11px] gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -494,9 +511,25 @@ export const CanvasSubToolbar: React.FC<CanvasSubToolbarProps> = ({
                   <span>{t('canvas.clearCanvasBtn')}</span>
                 </button>
 
+                {diagrams.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const count = splitAllDiagramsToTabs();
+                      setShowDiagramPopover(false);
+                      addToast('success', `${t('canvas.splitAllToTabs')} (${count})`);
+                    }}
+                    className="flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 px-1.5 py-0.5 rounded font-medium transition-colors"
+                    title={t('canvas.splitAllToTabs')}
+                  >
+                    <Columns size={11} />
+                    <span>{t('canvas.splitAllToTabs')}</span>
+                  </button>
+                )}
+
                 <button
                   onClick={() => setShowDiagramPopover(false)}
-                  className="text-gray-500 hover:text-gray-800 dark:hover:text-slate-300 font-medium"
+                  className="text-gray-500 hover:text-gray-800 dark:hover:text-slate-300 font-medium ml-auto"
                 >
                   {t('common.close')}
                 </button>

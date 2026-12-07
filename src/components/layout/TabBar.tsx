@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useProjectStore } from '../../store/useProjectStore';
 import { useUIStore } from '../../store/useUIStore';
 import { useTranslation } from '../../i18n';
-import { Plus, X, Bot, Layout, Check } from 'lucide-react';
+import { Plus, X, Bot, Layout, Check, FolderPlus } from 'lucide-react';
 
 export const TabBar: React.FC = () => {
   const { tabs, activeTabId, switchTab, createTab, closeTab, renameTab } = useProjectStore();
@@ -138,6 +138,16 @@ export const TabBar: React.FC = () => {
           title="Tạo Tab mới / New Workspace Tab"
         >
           <Plus size={14} />
+        </button>
+
+        {/* Open Diagram File(s) Into Tab(s) Button */}
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new CustomEvent('wode:open-file', { detail: { mode: 'tab_choose' } }))}
+          className="flex items-center justify-center w-7 h-7 rounded-md text-gray-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-gray-200/70 dark:hover:bg-slate-800 transition-colors shrink-0"
+          title={t('header.openNewTabs')}
+        >
+          <FolderPlus size={14} />
         </button>
       </div>
     </div>

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { LayoutEngine } from './LayoutEngine';
 import { toValidatorModel } from './layoutValidationBridge';
-import { validateLayout, LayoutModel, ValidationViolation, ValidatorNode, ValidatorEdge, ValidatorFrame } from './layoutValidator';
+import { validateLayout, detectEdgeConflicts, LayoutModel, ValidationViolation, ValidatorNode, ValidatorEdge, ValidatorFrame } from './layoutValidator';
 import { ProjectSchema } from '../types/schema';
 import { DiagramEngine } from '../../mcp-server/src/engine';
 import type { ProjectSchema as McpSchema } from '../../mcp-server/src/types';
@@ -225,5 +225,151 @@ describe('layout validator — catches real violations', () => {
     const report = validateLayout(model);
     expect(report.ok).toBe(false);
     expect(report.violations.some((v) => v.rule === 5)).toBe(true);
+  });
+
+  it('rule 6 (advisory): flags crossing and collinearly overlapping edges', () => {
+    const conflicts = detectEdgeConflicts([
+      { id: 'e1', fromId: 'a', toId: 'b', points: [{ x: 0, y: 50 }, { x: 100, y: 50 }] },
+      { id: 'e2', fromId: 'c', toId: 'd', points: [{ x: 50, y: 0 }, { x: 50, y: 100 }] },
+      { id: 'e3', fromId: 'e', toId: 'f', points: [{ x: 20, y: 50 }, { x: 80, y: 50 }] },
+    ]);
+    expect(conflicts.length).toBeGreaterThanOrEqual(2);
+    expect(conflicts.every((c) => c.rule === 6)).toBe(true);
+  });
+});
+
+describe('optimized left-to-right pipeline — zero edge conflicts', () => {
+  it('passes all 5 geometric rules, 0 edge conflicts, and 0 MCP audit warnings', () => {
+    const roles = [
+      { id: 'agent', name: 'Agent AI — /viet', color: '#3B82F6' },
+      { id: 'reviewer', name: 'Người duyệt', color: '#F59E0B' },
+    ];
+    const node_palette: ProjectSchema['node_palette'] = [];
+    const frames: ProjectSchema['frames'] = [];
+
+    const addNode = (frameId: string, key: string, roleId: string, title: string, column: number): string => {
+      const baseId = `tpl_${frameId}_${key}`;
+      const instanceId = `${frameId}_${key}`;
+      node_palette.push({
+        base_id: baseId,
+        role_id: roleId,
+        title,
+        corner_symbol: roleId === 'agent' ? 'bot' : 'check',
+        color: roleId === 'agent' ? '#3B82F6' : '#F59E0B',
+        node_kind: 'standard',
+      });
+      frames[frames.length - 1].nodes.push({
+        instance_id: instanceId,
+        base_id: baseId,
+        title,
+        custom_label: null,
+        column,
+        assigned_role_id: roleId,
+      });
+      return instanceId;
+    };
+
+    for (let i = 1; i <= 8; i++) {
+      frames.push({
+        frame_id: `frame_${i}`,
+        title: `0${i} Stage`,
+        order: i,
+        nodes: [],
+        edges_config: [],
+      });
+      addNode(`frame_${i}`, 'a', 'agent', `0${i} Bước`, 0);
+      if (i === 5 || i === 8) {
+        addNode(`frame_${i}`, 'block', 'reviewer', `Chặn YMYL 0${i}`, 0);
+        addNode(`frame_${i}`, 'b', 'reviewer', `Cổng duyệt 0${i}`, 1);
+      } else {
+        addNode(`frame_${i}`, 'b', 'reviewer', `Cổng duyệt 0${i}`, 0);
+      }
+    }
+
+    frames.forEach((frame, idx) => {
+      const i = idx + 1;
+      const a = `frame_${i}_a`;
+      const b = `frame_${i}_b`;
+      if (i === 5 || i === 8) {
+        const block = `frame_${i}_block`;
+        frame.edges_config.push(
+          { from_instance: a, to_instance: b, message_label: 'An toàn', flow_type: 'solid' },
+          { from_instance: a, to_instance: block, message_label: 'Rủi ro YMYL', flow_type: 'dashed' },
+          { from_instance: block, to_instance: a, message_label: 'Sửa lại', flow_type: 'dashed' },
+          { from_instance: block, to_instance: b, message_label: 'Đã xử lý', flow_type: 'solid' }
+        );
+      } else {
+        frame.edges_config.push(
+          { from_instance: a, to_instance: b, message_label: 'Gửi duyệt', flow_type: 'solid' },
+          { from_instance: b, to_instance: a, message_label: 'Sửa lại', flow_type: 'dashed' }
+        );
+      }
+      if (i < 8) {
+        frame.edges_config.push({
+          from_instance: b,
+          to_instance: `frame_${i + 1}_a`,
+          message_label: 'Duyệt',
+          flow_type: 'solid',
+        });
+      }
+    });
+
+    const schema: ProjectSchema = {
+      version: '1.1.0',
+      metadata: { project_name: 'Optimized pipeline', updated_at: '2026-12-07T00:00:00.000Z' },
+      settings: { workspace_path: '', horizontal_spacing: 110 },
+      roles,
+      node_palette,
+      frames,
+      edge_routes: {},
+    };
+
+    const webLayout = LayoutEngine.calculate(schema);
+    const webModel = toValidatorModel(webLayout);
+    const webReport = validateLayout(webModel);
+    expect(webReport.ok, violationsSummary(webReport.violations)).toBe(true);
+    expect(detectEdgeConflicts(webModel.edges)).toEqual([]);
+
+    // Bidirectional vertical edges must be pure 2-point vertical lines (perpendicular arrowheads, never running along node borders)
+    const f1BidirectDown = webLayout.edges.find((e) => e.fromInstanceId === 'frame_1_a' && e.toInstanceId === 'frame_1_b')!;
+    const f1BidirectUp = webLayout.edges.find((e) => e.fromInstanceId === 'frame_1_b' && e.toInstanceId === 'frame_1_a')!;
+    expect(f1BidirectDown.points.length).toBe(2);
+    expect(f1BidirectDown.points[0].x).toBe(f1BidirectDown.points[1].x);
+    expect(f1BidirectUp.points.length).toBe(2);
+    expect(f1BidirectUp.points[0].x).toBe(f1BidirectUp.points[1].x);
+
+    // Inter-frame edge must route cleanly inside the corridor between frames (not hug borders)
+    const f1 = webLayout.frames.find((f) => f.frameId === 'frame_1')!;
+    const f2 = webLayout.frames.find((f) => f.frameId === 'frame_2')!;
+    const f1ToF2 = webLayout.edges.find((e) => e.fromInstanceId === 'frame_1_b' && e.toInstanceId === 'frame_2_a')!;
+    expect(f1ToF2.points.length).toBe(4);
+    const corridorX = f1ToF2.points[1].x;
+    expect(corridorX).toBeGreaterThan(f1.x + f1.width + 16);
+    expect(corridorX).toBeLessThan(f2.x - 16);
+
+    const mcpSchema = schema as unknown as McpSchema;
+    const mcpLayout = DiagramEngine.calculate(mcpSchema);
+    const mcpModel = mcpToModel(mcpLayout);
+    const mcpReport = validateLayout(mcpModel);
+    expect(mcpReport.ok, violationsSummary(mcpReport.violations)).toBe(true);
+    expect(detectEdgeConflicts(mcpModel.edges)).toEqual([]);
+    expect(DiagramEngine.auditSchema(mcpSchema).warnings).toEqual([]);
+  });
+
+  it('legacy 3-node frame pattern routes with 0 edge conflicts and centered inter-frame corridors', () => {
+    const schema = buildFixtureSchema();
+    const webLayout = LayoutEngine.calculate(schema);
+    const webModel = toValidatorModel(webLayout);
+    const report = validateLayout(webModel);
+    expect(report.ok, violationsSummary(report.violations)).toBe(true);
+    expect(detectEdgeConflicts(webModel.edges)).toEqual([]);
+
+    // Frame 4 -> Frame 5 inter-frame edge must sit centered in the corridor (not hug frame 5 border)
+    const f4 = webLayout.frames.find((f) => f.frameId === 'frame_4')!;
+    const f5 = webLayout.frames.find((f) => f.frameId === 'frame_5')!;
+    const f4ToF5 = webLayout.edges.find((e) => e.fromInstanceId === 'frame_4_b' && e.toInstanceId === 'frame_5_a')!;
+    expect(f4ToF5.points.length).toBe(4);
+    expect(f4ToF5.points[1].x).toBeGreaterThan(f4.x + f4.width + 16);
+    expect(f4ToF5.points[1].x).toBeLessThan(f5.x - 16);
   });
 });

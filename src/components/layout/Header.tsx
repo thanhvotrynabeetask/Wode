@@ -1,5 +1,5 @@
-import React, { useRef, useState, useEffect } from 'react';
-import { Save, Settings, FolderOpen, FilePlus, Download, Upload, ChevronDown, LogOut, Layers, Bot, Globe } from 'lucide-react';
+import React, { useRef, useState, useEffect, useCallback } from 'react';
+import { Save, Settings, FolderOpen, FilePlus, Download, Upload, ChevronDown, LogOut, Layers, Bot, Globe, Columns } from 'lucide-react';
 import { useProjectStore, syncActiveDiagramToDiagrams } from '../../store/useProjectStore';
 import { useUIStore } from '../../store/useUIStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
@@ -7,6 +7,7 @@ import { Button } from '../common/Button';
 import { ExitFlowDialog } from '../common/ExitFlowDialog';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { MCPStatusModal } from '../common/MCPStatusModal';
+import { MultiOpenModal, ParsedDiagramItem } from '../common/MultiOpenModal';
 import { useMCPLiveSync } from '../../hooks/useMCPLiveSync';
 import { FileSystemService } from '../../services/FileSystemService';
 import { ExportService, ExportOptions } from '../../services/ExportService';
@@ -15,10 +16,20 @@ import { APP_NAME } from '../../utils/constants';
 import { useTranslation } from '../../i18n';
 
 type PendingAction = 'new' | 'exit' | 'open';
+type OpenFileMode = 'replace' | 'append' | 'new_tabs' | 'choose' | 'tab_choose';
 
 export const Header: React.FC = () => {
-  const { schema, isDirty, setProjectName, loadSchema, appendDiagramFromFile, newProject, markClean } = useProjectStore();
-  const { openSettings, addToast } = useUIStore();
+  const {
+    schema,
+    isDirty,
+    setProjectName,
+    loadSchema,
+    openSchemasInSeparateTabs,
+    openSchemasInSingleTab,
+    newProject,
+    markClean,
+  } = useProjectStore();
+  const { openSettings, addToast, clearSelection } = useUIStore();
   const workspacePath = useSettingsStore((s) => s.workspacePath);
   const { isConnected: isMCPConnected } = useMCPLiveSync();
   const { t, language, setLanguage } = useTranslation();
@@ -30,7 +41,14 @@ export const Header: React.FC = () => {
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [showOpenMenu, setShowOpenMenu] = useState(false);
   const [showMCPModal, setShowMCPModal] = useState(false);
-  const openModeRef = useRef<'replace' | 'append'>('replace');
+  const [multiOpenItems, setMultiOpenItems] = useState<ParsedDiagramItem[] | null>(null);
+  const openModeRef = useRef<OpenFileMode>('replace');
+
+  useEffect(() => {
+    if (!editingName) {
+      setNameInput(schema.metadata.project_name);
+    }
+  }, [schema.metadata.project_name, editingName]);
 
   // Dialog states for exit / reset flow
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
@@ -90,42 +108,85 @@ export const Header: React.FC = () => {
       const loaded = await ImportService.parseFile(file);
       loadSchema(loaded);
       setNameInput(loaded.metadata.project_name);
+      clearSelection();
       addToast('success', `Đã mở dự án từ ${file.name}`);
     } catch (err) {
       addToast('error', `Không thể mở file: ${(err as Error).message}`);
     }
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const processSelectedFiles = useCallback(
+    async (files: File[], mode: OpenFileMode) => {
+      if (files.length === 0) return;
 
-    const currentMode = openModeRef.current;
-    // Reset mode back to default for subsequent actions
-    openModeRef.current = 'replace';
+      const parsedItems: ParsedDiagramItem[] = [];
+      for (const file of files) {
+        try {
+          const parsed = await ImportService.parseFile(file);
+          parsedItems.push({ schema: parsed, fileName: file.name });
+        } catch (err) {
+          addToast('error', `Lỗi đọc ${file.name}: ${(err as Error).message}`);
+        }
+      }
+      if (parsedItems.length === 0) return;
 
-    if (currentMode === 'append') {
-      try {
-        const loaded = await ImportService.parseFile(file);
-        const result = appendDiagramFromFile(loaded);
+      const hasMultiDiagrams =
+        parsedItems.length > 1 || (parsedItems[0].schema.diagrams?.length || 0) > 1;
+
+      if (mode === 'new_tabs') {
+        const res = openSchemasInSeparateTabs(parsedItems);
+        clearSelection();
+        addToast('success', `Đã mở ${res.openedCount} sơ đồ thành các Tab riêng.`);
+        return;
+      }
+
+      if (mode === 'append') {
+        const res = openSchemasInSingleTab(parsedItems, 'current');
+        clearSelection();
         addToast(
           'success',
-          `Đã mở thêm sơ đồ độc lập "${result.diagramTitle}" ngay bên dưới sơ đồ hiện có để đối chiếu!`
+          `Đã ghép thêm ${res.addedCount} sơ đồ (${res.firstTitle}${res.addedCount > 1 ? '...' : ''}) vào Tab hiện tại!`
         );
-      } catch (err) {
-        addToast('error', `Không thể mở sơ đồ bổ sung: ${(err as Error).message}`);
+        return;
       }
-      e.target.value = '';
-      return;
-    }
 
-    if (isDirty) {
-      setPendingFile(file);
-      setPendingAction('open');
-    } else {
-      await executeLoadFile(file);
-    }
+      if (mode === 'tab_choose') {
+        if (hasMultiDiagrams) {
+          setMultiOpenItems(parsedItems);
+        } else {
+          const res = openSchemasInSeparateTabs(parsedItems);
+          clearSelection();
+          addToast('success', `Đã mở "${parsedItems[0].schema.metadata?.project_name || parsedItems[0].fileName}" vào Tab mới (${res.openedCount}).`);
+        }
+        return;
+      }
+
+      if (mode === 'choose' || hasMultiDiagrams) {
+        if (hasMultiDiagrams) {
+          setMultiOpenItems(parsedItems);
+          return;
+        }
+      }
+
+      // Single file replace
+      const singleFile = files[0];
+      if (isDirty) {
+        setPendingFile(singleFile);
+        setPendingAction('open');
+      } else {
+        await executeLoadFile(singleFile);
+      }
+    },
+    [addToast, clearSelection, isDirty, openSchemasInSeparateTabs, openSchemasInSingleTab]
+  );
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    const currentMode = openModeRef.current;
+    openModeRef.current = 'replace';
     e.target.value = '';
+    if (files.length === 0) return;
+    await processSelectedFiles(files, currentMode);
   };
 
   const handleNewProjectClick = () => {
@@ -186,23 +247,35 @@ export const Header: React.FC = () => {
     return () => document.removeEventListener('mousedown', handler);
   }, [showExportMenu, showOpenMenu]);
 
-  // Support triggering file open from other components (e.g. CanvasSubToolbar)
+  // Support triggering file open or drop from other components (e.g. TabBar, AppShell, CanvasSubToolbar)
   useEffect(() => {
     const handleCustomOpen = (e: Event) => {
-      const customEvent = e as CustomEvent<{ mode?: 'replace' | 'append' }>;
+      const customEvent = e as CustomEvent<{ mode?: OpenFileMode }>;
       openModeRef.current = customEvent.detail?.mode || 'replace';
       fileInputRef.current?.click();
     };
+    const handleDroppedFiles = (e: Event) => {
+      const customEvent = e as CustomEvent<{ files?: File[] }>;
+      const dropped = customEvent.detail?.files || [];
+      if (dropped.length > 0) {
+        processSelectedFiles(dropped, 'tab_choose');
+      }
+    };
     window.addEventListener('wode:open-file', handleCustomOpen);
-    return () => window.removeEventListener('wode:open-file', handleCustomOpen);
-  }, []);
+    window.addEventListener('wode:open-dropped-files', handleDroppedFiles);
+    return () => {
+      window.removeEventListener('wode:open-file', handleCustomOpen);
+      window.removeEventListener('wode:open-dropped-files', handleDroppedFiles);
+    };
+  }, [processSelectedFiles]);
 
   return (
     <>
       <header className="min-h-12 bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-800 flex flex-wrap items-center px-4 py-1.5 gap-x-3 gap-y-1.5 shrink-0 z-[60]">
-        {/* Hidden File Input for Open / Import */}
+        {/* Hidden File Input for Open / Import (supports multiple files) */}
         <input
           type="file"
+          multiple
           ref={fileInputRef}
           accept=".json,.html"
           className="hidden"
@@ -281,7 +354,7 @@ export const Header: React.FC = () => {
 
           {showOpenMenu && (
             <div
-              className="absolute left-0 top-full mt-1 w-72 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-lg shadow-xl z-50 py-1"
+              className="absolute left-0 top-full mt-1 w-80 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-lg shadow-xl z-50 py-1"
               onMouseDown={(e) => e.stopPropagation()}
             >
               <button
@@ -299,6 +372,20 @@ export const Header: React.FC = () => {
               </button>
 
               <div className="border-t border-gray-100 dark:border-slate-700 my-1" />
+
+              <button
+                className="w-full text-left px-3 py-2 text-xs text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-700 flex flex-col gap-0.5"
+                onClick={() => {
+                  setShowOpenMenu(false);
+                  openModeRef.current = 'new_tabs';
+                  fileInputRef.current?.click();
+                }}
+              >
+                <span className="font-semibold flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400">
+                  <Columns size={14} />
+                  {t('header.openNewTabs')}
+                </span>
+              </button>
 
               <button
                 className="w-full text-left px-3 py-2 text-xs text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-700 flex flex-col gap-0.5"
@@ -334,8 +421,11 @@ export const Header: React.FC = () => {
           variant="ghost"
           size="sm"
           icon={<Upload size={15} />}
-          onClick={() => fileInputRef.current?.click()}
-          title="Import JSON / HTML"
+          onClick={() => {
+            openModeRef.current = 'choose';
+            fileInputRef.current?.click();
+          }}
+          title="Import JSON / HTML (1 hoặc nhiều file)"
         >
           Import
         </Button>
@@ -475,6 +565,34 @@ export const Header: React.FC = () => {
           onCancel={() => setShowCleanExitConfirm(false)}
         />
       )}
+
+      {/* Multi-Diagram Open Mode Modal (1 Tab vs Separate Tabs) */}
+      <MultiOpenModal
+        isOpen={Boolean(multiOpenItems && multiOpenItems.length > 0)}
+        items={multiOpenItems || []}
+        onClose={() => setMultiOpenItems(null)}
+        onSeparateTabs={() => {
+          if (!multiOpenItems) return;
+          const res = openSchemasInSeparateTabs(multiOpenItems);
+          setMultiOpenItems(null);
+          clearSelection();
+          addToast('success', `Đã mở ${res.openedCount} sơ đồ thành các Tab riêng.`);
+        }}
+        onCombineNewTab={() => {
+          if (!multiOpenItems) return;
+          const res = openSchemasInSingleTab(multiOpenItems, 'new_tab');
+          setMultiOpenItems(null);
+          clearSelection();
+          addToast('success', `Đã gom ${res.addedCount} sơ đồ vào 1 Tab mới.`);
+        }}
+        onAppendCurrentTab={() => {
+          if (!multiOpenItems) return;
+          const res = openSchemasInSingleTab(multiOpenItems, 'current');
+          setMultiOpenItems(null);
+          clearSelection();
+          addToast('success', `Đã nối thêm ${res.addedCount} sơ đồ vào Tab hiện tại.`);
+        }}
+      />
 
       {/* MCP Connector Info Modal */}
       <MCPStatusModal

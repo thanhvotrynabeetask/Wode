@@ -87,6 +87,27 @@ export interface ProjectSettings {
   horizontal_spacing?: number;
 }
 
+export type LegendItemKind = 'edge' | 'symbol' | 'node' | 'role' | 'custom';
+export type LegendItemSource = 'auto' | 'manual' | 'ai';
+
+export interface LegendItem {
+  id: string;
+  key: string;
+  kind: LegendItemKind;
+  label: string;
+  color?: string;
+  flow_type?: FlowType;
+  symbol?: CornerSymbol;
+  node_kind?: NodeKind;
+  visible: boolean;
+  source: LegendItemSource;
+}
+
+export interface LegendConfig {
+  enabled?: boolean;
+  items?: LegendItem[];
+}
+
 export interface DiagramSection {
   id: string;
   title: string;
@@ -95,6 +116,7 @@ export interface DiagramSection {
   node_palette?: NodeTemplate[];
   frames: Frame[];
   edge_routes?: Record<string, EdgeRoute>;
+  legend?: LegendConfig;
 }
 
 export interface ProjectSchema {
@@ -105,6 +127,7 @@ export interface ProjectSchema {
   node_palette: NodeTemplate[];
   frames: Frame[];
   edge_routes?: Record<string, EdgeRoute>;
+  legend?: LegendConfig;
   diagrams?: DiagramSection[];
   active_diagram_id?: string;
 }

@@ -1,0 +1,1349 @@
+{
+  "version": "1.1.0",
+  "metadata": {
+    "project_name": "01 Content production pipeline — SEO team",
+    "updated_at": "2026-12-07T03:09:40.459Z"
+  },
+  "settings": {
+    "workspace_path": "",
+    "horizontal_spacing": 110
+  },
+  "roles": [
+    {
+      "id": "agent",
+      "name": "Agent AI — /viet",
+      "color": "#3B82F6"
+    },
+    {
+      "id": "reviewer",
+      "name": "Người duyệt",
+      "color": "#F59E0B"
+    }
+  ],
+  "node_palette": [
+    {
+      "base_id": "node_1",
+      "role_id": "agent",
+      "title": "01 Research",
+      "corner_symbol": "bot",
+      "color": "#3B82F6",
+      "node_kind": "standard"
+    },
+    {
+      "base_id": "node_2",
+      "role_id": "reviewer",
+      "title": "Cổng duyệt 01",
+      "corner_symbol": "check",
+      "color": "#F59E0B",
+      "node_kind": "standard"
+    },
+    {
+      "base_id": "node_3",
+      "role_id": "agent",
+      "title": "02 Outline + phương pháp",
+      "corner_symbol": "bot",
+      "color": "#3B82F6",
+      "node_kind": "standard"
+    },
+    {
+      "base_id": "node_4",
+      "role_id": "reviewer",
+      "title": "Cổng duyệt 02",
+      "corner_symbol": "check",
+      "color": "#F59E0B",
+      "node_kind": "standard"
+    },
+    {
+      "base_id": "node_5",
+      "role_id": "agent",
+      "title": "03 Viết nháp",
+      "corner_symbol": "bot",
+      "color": "#3B82F6",
+      "node_kind": "standard"
+    },
+    {
+      "base_id": "node_6",
+      "role_id": "reviewer",
+      "title": "Cổng duyệt 03",
+      "corner_symbol": "check",
+      "color": "#F59E0B",
+      "node_kind": "standard"
+    },
+    {
+      "base_id": "node_7",
+      "role_id": "agent",
+      "title": "04 Semantic audit",
+      "corner_symbol": "bot",
+      "color": "#3B82F6",
+      "node_kind": "standard"
+    },
+    {
+      "base_id": "node_8",
+      "role_id": "reviewer",
+      "title": "Cổng duyệt 04",
+      "corner_symbol": "check",
+      "color": "#F59E0B",
+      "node_kind": "standard"
+    },
+    {
+      "base_id": "node_9",
+      "role_id": "agent",
+      "title": "05 Fact check",
+      "corner_symbol": "bot",
+      "color": "#3B82F6",
+      "node_kind": "standard"
+    },
+    {
+      "base_id": "node_10",
+      "role_id": "reviewer",
+      "title": "Chặn YMYL 05",
+      "corner_symbol": "none",
+      "color": "#F59E0B",
+      "node_kind": "standard"
+    },
+    {
+      "base_id": "node_11",
+      "role_id": "reviewer",
+      "title": "Cổng duyệt 05",
+      "corner_symbol": "check",
+      "color": "#F59E0B",
+      "node_kind": "standard"
+    },
+    {
+      "base_id": "node_12",
+      "role_id": "agent",
+      "title": "06 Humanize",
+      "corner_symbol": "bot",
+      "color": "#3B82F6",
+      "node_kind": "standard"
+    },
+    {
+      "base_id": "node_13",
+      "role_id": "reviewer",
+      "title": "Cổng duyệt 06",
+      "corner_symbol": "check",
+      "color": "#F59E0B",
+      "node_kind": "standard"
+    },
+    {
+      "base_id": "node_14",
+      "role_id": "agent",
+      "title": "07 Ảnh + internal link",
+      "corner_symbol": "bot",
+      "color": "#3B82F6",
+      "node_kind": "standard"
+    },
+    {
+      "base_id": "node_15",
+      "role_id": "reviewer",
+      "title": "Cổng duyệt 07",
+      "corner_symbol": "check",
+      "color": "#F59E0B",
+      "node_kind": "standard"
+    },
+    {
+      "base_id": "node_16",
+      "role_id": "agent",
+      "title": "08 Final review",
+      "corner_symbol": "bot",
+      "color": "#3B82F6",
+      "node_kind": "standard"
+    },
+    {
+      "base_id": "node_17",
+      "role_id": "reviewer",
+      "title": "Chặn YMYL 08",
+      "corner_symbol": "none",
+      "color": "#F59E0B",
+      "node_kind": "standard"
+    },
+    {
+      "base_id": "node_18",
+      "role_id": "reviewer",
+      "title": "Cổng duyệt cuối",
+      "corner_symbol": "check",
+      "color": "#F59E0B",
+      "node_kind": "standard"
+    }
+  ],
+  "frames": [
+    {
+      "frame_id": "frame_1",
+      "title": "01 Research",
+      "order": 1,
+      "nodes": [
+        {
+          "instance_id": "s1_a",
+          "base_id": "node_1",
+          "title": "01 Research",
+          "custom_label": "Lệnh /viet [keyword] · chốt YMYL + URL đối thủ",
+          "node_kind": "standard",
+          "column": 0,
+          "assigned_role_id": "agent",
+          "listings": [
+            {
+              "id": "l1_tavily",
+              "type": "connector",
+              "name": "Tavily (SERP & research)"
+            },
+            {
+              "id": "l1_pw",
+              "type": "connector",
+              "name": "Playwright (đọc URL đối thủ)"
+            }
+          ]
+        },
+        {
+          "instance_id": "s1_r",
+          "base_id": "node_2",
+          "title": "Cổng duyệt 01",
+          "custom_label": "Chốt cờ YMYL + URL đối thủ",
+          "node_kind": "standard",
+          "column": 0,
+          "assigned_role_id": "reviewer",
+          "listings": []
+        }
+      ],
+      "edges_config": [
+        {
+          "edge_id": "edge_80461_201",
+          "from_instance": "s1_a",
+          "to_instance": "s1_r",
+          "message_label": "Gửi duyệt",
+          "flow_type": "solid",
+          "color": "#10B981"
+        },
+        {
+          "edge_id": "edge_80461_322",
+          "from_instance": "s1_r",
+          "to_instance": "s1_a",
+          "message_label": "Sửa lại",
+          "flow_type": "dashed",
+          "color": "#EF4444"
+        },
+        {
+          "edge_id": "edge_80461_970",
+          "from_instance": "s1_r",
+          "to_instance": "s2_a",
+          "message_label": "Duyệt",
+          "flow_type": "solid",
+          "color": "#10B981"
+        }
+      ],
+      "next_frame_target": null
+    },
+    {
+      "frame_id": "frame_2",
+      "title": "02 Outline + phương pháp",
+      "order": 2,
+      "nodes": [
+        {
+          "instance_id": "s2_a",
+          "base_id": "node_3",
+          "title": "02 Outline + phương pháp",
+          "custom_label": "Tạo 30 câu hỏi, chọn 4–6; lập outline",
+          "node_kind": "standard",
+          "column": 0,
+          "assigned_role_id": "agent",
+          "listings": []
+        },
+        {
+          "instance_id": "s2_r",
+          "base_id": "node_4",
+          "title": "Cổng duyệt 02",
+          "custom_label": "Chốt outline + 4–6 câu hỏi",
+          "node_kind": "standard",
+          "column": 0,
+          "assigned_role_id": "reviewer",
+          "listings": []
+        }
+      ],
+      "edges_config": [
+        {
+          "edge_id": "edge_80461_399",
+          "from_instance": "s2_a",
+          "to_instance": "s2_r",
+          "message_label": "Gửi duyệt",
+          "flow_type": "solid",
+          "color": "#10B981"
+        },
+        {
+          "edge_id": "edge_80461_442",
+          "from_instance": "s2_r",
+          "to_instance": "s2_a",
+          "message_label": "Sửa lại",
+          "flow_type": "dashed",
+          "color": "#EF4444"
+        },
+        {
+          "edge_id": "edge_80461_408",
+          "from_instance": "s2_r",
+          "to_instance": "s3_a",
+          "message_label": "Duyệt",
+          "flow_type": "solid",
+          "color": "#10B981"
+        }
+      ],
+      "next_frame_target": null
+    },
+    {
+      "frame_id": "frame_3",
+      "title": "03 Viết nháp",
+      "order": 3,
+      "nodes": [
+        {
+          "instance_id": "s3_a",
+          "base_id": "node_5",
+          "title": "03 Viết nháp",
+          "custom_label": "Viết nháp 2 phần theo outline",
+          "node_kind": "standard",
+          "column": 0,
+          "assigned_role_id": "agent",
+          "listings": []
+        },
+        {
+          "instance_id": "s3_r",
+          "base_id": "node_6",
+          "title": "Cổng duyệt 03",
+          "custom_label": "Chốt bản nháp đủ 2 phần",
+          "node_kind": "standard",
+          "column": 0,
+          "assigned_role_id": "reviewer",
+          "listings": []
+        }
+      ],
+      "edges_config": [
+        {
+          "edge_id": "edge_80461_580",
+          "from_instance": "s3_a",
+          "to_instance": "s3_r",
+          "message_label": "Gửi duyệt",
+          "flow_type": "solid",
+          "color": "#10B981"
+        },
+        {
+          "edge_id": "edge_80461_56",
+          "from_instance": "s3_r",
+          "to_instance": "s3_a",
+          "message_label": "Sửa lại",
+          "flow_type": "dashed",
+          "color": "#EF4444"
+        },
+        {
+          "edge_id": "edge_80461_771",
+          "from_instance": "s3_r",
+          "to_instance": "s4_a",
+          "message_label": "Duyệt",
+          "flow_type": "solid",
+          "color": "#10B981"
+        }
+      ],
+      "next_frame_target": null
+    },
+    {
+      "frame_id": "frame_4",
+      "title": "04 Semantic audit",
+      "order": 4,
+      "nodes": [
+        {
+          "instance_id": "s4_a",
+          "base_id": "node_7",
+          "title": "04 Semantic audit",
+          "custom_label": "Soát ngữ nghĩa, thực thể, phủ chủ đề",
+          "node_kind": "standard",
+          "column": 0,
+          "assigned_role_id": "agent",
+          "listings": []
+        },
+        {
+          "instance_id": "s4_r",
+          "base_id": "node_8",
+          "title": "Cổng duyệt 04",
+          "custom_label": "Chốt lỗi semantic đã sửa",
+          "node_kind": "standard",
+          "column": 0,
+          "assigned_role_id": "reviewer",
+          "listings": []
+        }
+      ],
+      "edges_config": [
+        {
+          "edge_id": "edge_80461_634",
+          "from_instance": "s4_a",
+          "to_instance": "s4_r",
+          "message_label": "Gửi duyệt",
+          "flow_type": "solid",
+          "color": "#10B981"
+        },
+        {
+          "edge_id": "edge_80461_340",
+          "from_instance": "s4_r",
+          "to_instance": "s4_a",
+          "message_label": "Sửa lại",
+          "flow_type": "dashed",
+          "color": "#EF4444"
+        },
+        {
+          "edge_id": "edge_80461_135",
+          "from_instance": "s4_r",
+          "to_instance": "s5_a",
+          "message_label": "Duyệt",
+          "flow_type": "solid",
+          "color": "#10B981"
+        }
+      ],
+      "next_frame_target": null
+    },
+    {
+      "frame_id": "frame_5",
+      "title": "05 Fact check",
+      "order": 5,
+      "nodes": [
+        {
+          "instance_id": "s5_a",
+          "base_id": "node_9",
+          "title": "05 Fact check",
+          "custom_label": "Phân loại rủi ro YMYL từng khẳng định",
+          "node_kind": "standard",
+          "column": 0,
+          "assigned_role_id": "agent",
+          "listings": [
+            {
+              "id": "l5_tavily",
+              "type": "connector",
+              "name": "Tavily (đối chiếu nguồn)"
+            }
+          ]
+        },
+        {
+          "instance_id": "s5_block",
+          "base_id": "node_10",
+          "title": "Chặn YMYL 05",
+          "custom_label": "Giữ lại & xử lý rủi ro YMYL",
+          "node_kind": "standard",
+          "column": 0,
+          "assigned_role_id": "reviewer",
+          "listings": []
+        },
+        {
+          "instance_id": "s5_r",
+          "base_id": "node_11",
+          "title": "Cổng duyệt 05",
+          "custom_label": "Chốt phân loại & qua stage 06",
+          "node_kind": "standard",
+          "column": 1,
+          "assigned_role_id": "reviewer",
+          "listings": []
+        }
+      ],
+      "edges_config": [
+        {
+          "edge_id": "edge_80462_984",
+          "from_instance": "s5_a",
+          "to_instance": "s5_r",
+          "message_label": "An toàn",
+          "flow_type": "solid",
+          "color": "#10B981"
+        },
+        {
+          "edge_id": "edge_80462_866",
+          "from_instance": "s5_a",
+          "to_instance": "s5_block",
+          "message_label": "Rủi ro YMYL",
+          "flow_type": "dashed",
+          "color": "#EF4444"
+        },
+        {
+          "edge_id": "edge_80462_664",
+          "from_instance": "s5_block",
+          "to_instance": "s5_a",
+          "message_label": "Sửa lại",
+          "flow_type": "dashed",
+          "color": "#EF4444"
+        },
+        {
+          "edge_id": "edge_80462_45",
+          "from_instance": "s5_block",
+          "to_instance": "s5_r",
+          "message_label": "Đã xử lý",
+          "flow_type": "solid",
+          "color": "#10B981"
+        },
+        {
+          "edge_id": "edge_80462_392",
+          "from_instance": "s5_r",
+          "to_instance": "s6_a",
+          "message_label": "Duyệt",
+          "flow_type": "solid",
+          "color": "#10B981"
+        }
+      ],
+      "next_frame_target": null
+    },
+    {
+      "frame_id": "frame_6",
+      "title": "06 Humanize",
+      "order": 6,
+      "nodes": [
+        {
+          "instance_id": "s6_a",
+          "base_id": "node_12",
+          "title": "06 Humanize",
+          "custom_label": "Bỏ dấu vết máy, về giọng người",
+          "node_kind": "standard",
+          "column": 0,
+          "assigned_role_id": "agent",
+          "listings": []
+        },
+        {
+          "instance_id": "s6_r",
+          "base_id": "node_13",
+          "title": "Cổng duyệt 06",
+          "custom_label": "Chốt giọng văn sau humanize",
+          "node_kind": "standard",
+          "column": 0,
+          "assigned_role_id": "reviewer",
+          "listings": []
+        }
+      ],
+      "edges_config": [
+        {
+          "edge_id": "edge_80462_600",
+          "from_instance": "s6_a",
+          "to_instance": "s6_r",
+          "message_label": "Gửi duyệt",
+          "flow_type": "solid",
+          "color": "#10B981"
+        },
+        {
+          "edge_id": "edge_80462_955",
+          "from_instance": "s6_r",
+          "to_instance": "s6_a",
+          "message_label": "Sửa lại",
+          "flow_type": "dashed",
+          "color": "#EF4444"
+        },
+        {
+          "edge_id": "edge_80462_846",
+          "from_instance": "s6_r",
+          "to_instance": "s7_a",
+          "message_label": "Duyệt",
+          "flow_type": "solid",
+          "color": "#10B981"
+        }
+      ],
+      "next_frame_target": null
+    },
+    {
+      "frame_id": "frame_7",
+      "title": "07 Ảnh + internal link",
+      "order": 7,
+      "nodes": [
+        {
+          "instance_id": "s7_a",
+          "base_id": "node_14",
+          "title": "07 Ảnh + internal link",
+          "custom_label": "Chèn ảnh + gắn internal link",
+          "node_kind": "standard",
+          "column": 0,
+          "assigned_role_id": "agent",
+          "listings": [
+            {
+              "id": "l7_drive",
+              "type": "connector",
+              "name": "Drive (kho ảnh & tài nguyên)"
+            }
+          ]
+        },
+        {
+          "instance_id": "s7_r",
+          "base_id": "node_15",
+          "title": "Cổng duyệt 07",
+          "custom_label": "Chốt ảnh + internal link",
+          "node_kind": "standard",
+          "column": 0,
+          "assigned_role_id": "reviewer",
+          "listings": []
+        }
+      ],
+      "edges_config": [
+        {
+          "edge_id": "edge_80462_97",
+          "from_instance": "s7_a",
+          "to_instance": "s7_r",
+          "message_label": "Gửi duyệt",
+          "flow_type": "solid",
+          "color": "#10B981"
+        },
+        {
+          "edge_id": "edge_80462_971",
+          "from_instance": "s7_r",
+          "to_instance": "s7_a",
+          "message_label": "Sửa lại",
+          "flow_type": "dashed",
+          "color": "#EF4444"
+        },
+        {
+          "edge_id": "edge_80462_641",
+          "from_instance": "s7_r",
+          "to_instance": "s8_a",
+          "message_label": "Duyệt",
+          "flow_type": "solid",
+          "color": "#10B981"
+        }
+      ],
+      "next_frame_target": null
+    },
+    {
+      "frame_id": "frame_8",
+      "title": "08 Final review",
+      "order": 8,
+      "nodes": [
+        {
+          "instance_id": "s8_a",
+          "base_id": "node_16",
+          "title": "08 Final review",
+          "custom_label": "Kiểm tra cuối & xuất Markdown + stage files",
+          "node_kind": "standard",
+          "column": 0,
+          "assigned_role_id": "agent",
+          "listings": [
+            {
+              "id": "l8_drive",
+              "type": "connector",
+              "name": "Drive (lưu Markdown + stage)"
+            }
+          ]
+        },
+        {
+          "instance_id": "s8_block",
+          "base_id": "node_17",
+          "title": "Chặn YMYL 08",
+          "custom_label": "Chặn lần cuối nếu còn rủi ro YMYL",
+          "node_kind": "standard",
+          "column": 0,
+          "assigned_role_id": "reviewer",
+          "listings": []
+        },
+        {
+          "instance_id": "s8_r",
+          "base_id": "node_18",
+          "title": "Cổng duyệt cuối",
+          "custom_label": "Chốt bài Markdown sẵn sàng đăng",
+          "node_kind": "standard",
+          "column": 1,
+          "assigned_role_id": "reviewer",
+          "listings": []
+        }
+      ],
+      "edges_config": [
+        {
+          "edge_id": "edge_80462_274",
+          "from_instance": "s8_a",
+          "to_instance": "s8_r",
+          "message_label": "An toàn",
+          "flow_type": "solid",
+          "color": "#10B981"
+        },
+        {
+          "edge_id": "edge_80462_737",
+          "from_instance": "s8_a",
+          "to_instance": "s8_block",
+          "message_label": "Rủi ro YMYL",
+          "flow_type": "dashed",
+          "color": "#EF4444"
+        },
+        {
+          "edge_id": "edge_80462_232",
+          "from_instance": "s8_block",
+          "to_instance": "s8_a",
+          "message_label": "Sửa lại",
+          "flow_type": "dashed",
+          "color": "#EF4444"
+        },
+        {
+          "edge_id": "edge_80462_69",
+          "from_instance": "s8_block",
+          "to_instance": "s8_r",
+          "message_label": "Đã xử lý",
+          "flow_type": "solid",
+          "color": "#10B981"
+        }
+      ],
+      "next_frame_target": null
+    }
+  ],
+  "diagrams": [
+    {
+      "id": "diag_1",
+      "title": "01 Content production pipeline — SEO team",
+      "order": 1,
+      "roles": [
+        {
+          "id": "agent",
+          "name": "Agent AI — /viet",
+          "color": "#3B82F6"
+        },
+        {
+          "id": "reviewer",
+          "name": "Người duyệt",
+          "color": "#F59E0B"
+        }
+      ],
+      "node_palette": [
+        {
+          "base_id": "node_1",
+          "role_id": "agent",
+          "title": "01 Research",
+          "corner_symbol": "bot",
+          "color": "#3B82F6",
+          "node_kind": "standard"
+        },
+        {
+          "base_id": "node_2",
+          "role_id": "reviewer",
+          "title": "Cổng duyệt 01",
+          "corner_symbol": "check",
+          "color": "#F59E0B",
+          "node_kind": "standard"
+        },
+        {
+          "base_id": "node_3",
+          "role_id": "agent",
+          "title": "02 Outline + phương pháp",
+          "corner_symbol": "bot",
+          "color": "#3B82F6",
+          "node_kind": "standard"
+        },
+        {
+          "base_id": "node_4",
+          "role_id": "reviewer",
+          "title": "Cổng duyệt 02",
+          "corner_symbol": "check",
+          "color": "#F59E0B",
+          "node_kind": "standard"
+        },
+        {
+          "base_id": "node_5",
+          "role_id": "agent",
+          "title": "03 Viết nháp",
+          "corner_symbol": "bot",
+          "color": "#3B82F6",
+          "node_kind": "standard"
+        },
+        {
+          "base_id": "node_6",
+          "role_id": "reviewer",
+          "title": "Cổng duyệt 03",
+          "corner_symbol": "check",
+          "color": "#F59E0B",
+          "node_kind": "standard"
+        },
+        {
+          "base_id": "node_7",
+          "role_id": "agent",
+          "title": "04 Semantic audit",
+          "corner_symbol": "bot",
+          "color": "#3B82F6",
+          "node_kind": "standard"
+        },
+        {
+          "base_id": "node_8",
+          "role_id": "reviewer",
+          "title": "Cổng duyệt 04",
+          "corner_symbol": "check",
+          "color": "#F59E0B",
+          "node_kind": "standard"
+        },
+        {
+          "base_id": "node_9",
+          "role_id": "agent",
+          "title": "05 Fact check",
+          "corner_symbol": "bot",
+          "color": "#3B82F6",
+          "node_kind": "standard"
+        },
+        {
+          "base_id": "node_10",
+          "role_id": "reviewer",
+          "title": "Chặn YMYL 05",
+          "corner_symbol": "none",
+          "color": "#F59E0B",
+          "node_kind": "standard"
+        },
+        {
+          "base_id": "node_11",
+          "role_id": "reviewer",
+          "title": "Cổng duyệt 05",
+          "corner_symbol": "check",
+          "color": "#F59E0B",
+          "node_kind": "standard"
+        },
+        {
+          "base_id": "node_12",
+          "role_id": "agent",
+          "title": "06 Humanize",
+          "corner_symbol": "bot",
+          "color": "#3B82F6",
+          "node_kind": "standard"
+        },
+        {
+          "base_id": "node_13",
+          "role_id": "reviewer",
+          "title": "Cổng duyệt 06",
+          "corner_symbol": "check",
+          "color": "#F59E0B",
+          "node_kind": "standard"
+        },
+        {
+          "base_id": "node_14",
+          "role_id": "agent",
+          "title": "07 Ảnh + internal link",
+          "corner_symbol": "bot",
+          "color": "#3B82F6",
+          "node_kind": "standard"
+        },
+        {
+          "base_id": "node_15",
+          "role_id": "reviewer",
+          "title": "Cổng duyệt 07",
+          "corner_symbol": "check",
+          "color": "#F59E0B",
+          "node_kind": "standard"
+        },
+        {
+          "base_id": "node_16",
+          "role_id": "agent",
+          "title": "08 Final review",
+          "corner_symbol": "bot",
+          "color": "#3B82F6",
+          "node_kind": "standard"
+        },
+        {
+          "base_id": "node_17",
+          "role_id": "reviewer",
+          "title": "Chặn YMYL 08",
+          "corner_symbol": "none",
+          "color": "#F59E0B",
+          "node_kind": "standard"
+        },
+        {
+          "base_id": "node_18",
+          "role_id": "reviewer",
+          "title": "Cổng duyệt cuối",
+          "corner_symbol": "check",
+          "color": "#F59E0B",
+          "node_kind": "standard"
+        }
+      ],
+      "frames": [
+        {
+          "frame_id": "frame_1",
+          "title": "01 Research",
+          "order": 1,
+          "nodes": [
+            {
+              "instance_id": "s1_a",
+              "base_id": "node_1",
+              "title": "01 Research",
+              "custom_label": "Lệnh /viet [keyword] · chốt YMYL + URL đối thủ",
+              "node_kind": "standard",
+              "column": 0,
+              "assigned_role_id": "agent",
+              "listings": [
+                {
+                  "id": "l1_tavily",
+                  "type": "connector",
+                  "name": "Tavily (SERP & research)"
+                },
+                {
+                  "id": "l1_pw",
+                  "type": "connector",
+                  "name": "Playwright (đọc URL đối thủ)"
+                }
+              ]
+            },
+            {
+              "instance_id": "s1_r",
+              "base_id": "node_2",
+              "title": "Cổng duyệt 01",
+              "custom_label": "Chốt cờ YMYL + URL đối thủ",
+              "node_kind": "standard",
+              "column": 0,
+              "assigned_role_id": "reviewer",
+              "listings": []
+            }
+          ],
+          "edges_config": [
+            {
+              "edge_id": "edge_80461_201",
+              "from_instance": "s1_a",
+              "to_instance": "s1_r",
+              "message_label": "Gửi duyệt",
+              "flow_type": "solid",
+              "color": "#10B981"
+            },
+            {
+              "edge_id": "edge_80461_322",
+              "from_instance": "s1_r",
+              "to_instance": "s1_a",
+              "message_label": "Sửa lại",
+              "flow_type": "dashed",
+              "color": "#EF4444"
+            },
+            {
+              "edge_id": "edge_80461_970",
+              "from_instance": "s1_r",
+              "to_instance": "s2_a",
+              "message_label": "Duyệt",
+              "flow_type": "solid",
+              "color": "#10B981"
+            }
+          ],
+          "next_frame_target": null
+        },
+        {
+          "frame_id": "frame_2",
+          "title": "02 Outline + phương pháp",
+          "order": 2,
+          "nodes": [
+            {
+              "instance_id": "s2_a",
+              "base_id": "node_3",
+              "title": "02 Outline + phương pháp",
+              "custom_label": "Tạo 30 câu hỏi, chọn 4–6; lập outline",
+              "node_kind": "standard",
+              "column": 0,
+              "assigned_role_id": "agent",
+              "listings": []
+            },
+            {
+              "instance_id": "s2_r",
+              "base_id": "node_4",
+              "title": "Cổng duyệt 02",
+              "custom_label": "Chốt outline + 4–6 câu hỏi",
+              "node_kind": "standard",
+              "column": 0,
+              "assigned_role_id": "reviewer",
+              "listings": []
+            }
+          ],
+          "edges_config": [
+            {
+              "edge_id": "edge_80461_399",
+              "from_instance": "s2_a",
+              "to_instance": "s2_r",
+              "message_label": "Gửi duyệt",
+              "flow_type": "solid",
+              "color": "#10B981"
+            },
+            {
+              "edge_id": "edge_80461_442",
+              "from_instance": "s2_r",
+              "to_instance": "s2_a",
+              "message_label": "Sửa lại",
+              "flow_type": "dashed",
+              "color": "#EF4444"
+            },
+            {
+              "edge_id": "edge_80461_408",
+              "from_instance": "s2_r",
+              "to_instance": "s3_a",
+              "message_label": "Duyệt",
+              "flow_type": "solid",
+              "color": "#10B981"
+            }
+          ],
+          "next_frame_target": null
+        },
+        {
+          "frame_id": "frame_3",
+          "title": "03 Viết nháp",
+          "order": 3,
+          "nodes": [
+            {
+              "instance_id": "s3_a",
+              "base_id": "node_5",
+              "title": "03 Viết nháp",
+              "custom_label": "Viết nháp 2 phần theo outline",
+              "node_kind": "standard",
+              "column": 0,
+              "assigned_role_id": "agent",
+              "listings": []
+            },
+            {
+              "instance_id": "s3_r",
+              "base_id": "node_6",
+              "title": "Cổng duyệt 03",
+              "custom_label": "Chốt bản nháp đủ 2 phần",
+              "node_kind": "standard",
+              "column": 0,
+              "assigned_role_id": "reviewer",
+              "listings": []
+            }
+          ],
+          "edges_config": [
+            {
+              "edge_id": "edge_80461_580",
+              "from_instance": "s3_a",
+              "to_instance": "s3_r",
+              "message_label": "Gửi duyệt",
+              "flow_type": "solid",
+              "color": "#10B981"
+            },
+            {
+              "edge_id": "edge_80461_56",
+              "from_instance": "s3_r",
+              "to_instance": "s3_a",
+              "message_label": "Sửa lại",
+              "flow_type": "dashed",
+              "color": "#EF4444"
+            },
+            {
+              "edge_id": "edge_80461_771",
+              "from_instance": "s3_r",
+              "to_instance": "s4_a",
+              "message_label": "Duyệt",
+              "flow_type": "solid",
+              "color": "#10B981"
+            }
+          ],
+          "next_frame_target": null
+        },
+        {
+          "frame_id": "frame_4",
+          "title": "04 Semantic audit",
+          "order": 4,
+          "nodes": [
+            {
+              "instance_id": "s4_a",
+              "base_id": "node_7",
+              "title": "04 Semantic audit",
+              "custom_label": "Soát ngữ nghĩa, thực thể, phủ chủ đề",
+              "node_kind": "standard",
+              "column": 0,
+              "assigned_role_id": "agent",
+              "listings": []
+            },
+            {
+              "instance_id": "s4_r",
+              "base_id": "node_8",
+              "title": "Cổng duyệt 04",
+              "custom_label": "Chốt lỗi semantic đã sửa",
+              "node_kind": "standard",
+              "column": 0,
+              "assigned_role_id": "reviewer",
+              "listings": []
+            }
+          ],
+          "edges_config": [
+            {
+              "edge_id": "edge_80461_634",
+              "from_instance": "s4_a",
+              "to_instance": "s4_r",
+              "message_label": "Gửi duyệt",
+              "flow_type": "solid",
+              "color": "#10B981"
+            },
+            {
+              "edge_id": "edge_80461_340",
+              "from_instance": "s4_r",
+              "to_instance": "s4_a",
+              "message_label": "Sửa lại",
+              "flow_type": "dashed",
+              "color": "#EF4444"
+            },
+            {
+              "edge_id": "edge_80461_135",
+              "from_instance": "s4_r",
+              "to_instance": "s5_a",
+              "message_label": "Duyệt",
+              "flow_type": "solid",
+              "color": "#10B981"
+            }
+          ],
+          "next_frame_target": null
+        },
+        {
+          "frame_id": "frame_5",
+          "title": "05 Fact check",
+          "order": 5,
+          "nodes": [
+            {
+              "instance_id": "s5_a",
+              "base_id": "node_9",
+              "title": "05 Fact check",
+              "custom_label": "Phân loại rủi ro YMYL từng khẳng định",
+              "node_kind": "standard",
+              "column": 0,
+              "assigned_role_id": "agent",
+              "listings": [
+                {
+                  "id": "l5_tavily",
+                  "type": "connector",
+                  "name": "Tavily (đối chiếu nguồn)"
+                }
+              ]
+            },
+            {
+              "instance_id": "s5_block",
+              "base_id": "node_10",
+              "title": "Chặn YMYL 05",
+              "custom_label": "Giữ lại & xử lý rủi ro YMYL",
+              "node_kind": "standard",
+              "column": 0,
+              "assigned_role_id": "reviewer",
+              "listings": []
+            },
+            {
+              "instance_id": "s5_r",
+              "base_id": "node_11",
+              "title": "Cổng duyệt 05",
+              "custom_label": "Chốt phân loại & qua stage 06",
+              "node_kind": "standard",
+              "column": 1,
+              "assigned_role_id": "reviewer",
+              "listings": []
+            }
+          ],
+          "edges_config": [
+            {
+              "edge_id": "edge_80462_984",
+              "from_instance": "s5_a",
+              "to_instance": "s5_r",
+              "message_label": "An toàn",
+              "flow_type": "solid",
+              "color": "#10B981"
+            },
+            {
+              "edge_id": "edge_80462_866",
+              "from_instance": "s5_a",
+              "to_instance": "s5_block",
+              "message_label": "Rủi ro YMYL",
+              "flow_type": "dashed",
+              "color": "#EF4444"
+            },
+            {
+              "edge_id": "edge_80462_664",
+              "from_instance": "s5_block",
+              "to_instance": "s5_a",
+              "message_label": "Sửa lại",
+              "flow_type": "dashed",
+              "color": "#EF4444"
+            },
+            {
+              "edge_id": "edge_80462_45",
+              "from_instance": "s5_block",
+              "to_instance": "s5_r",
+              "message_label": "Đã xử lý",
+              "flow_type": "solid",
+              "color": "#10B981"
+            },
+            {
+              "edge_id": "edge_80462_392",
+              "from_instance": "s5_r",
+              "to_instance": "s6_a",
+              "message_label": "Duyệt",
+              "flow_type": "solid",
+              "color": "#10B981"
+            }
+          ],
+          "next_frame_target": null
+        },
+        {
+          "frame_id": "frame_6",
+          "title": "06 Humanize",
+          "order": 6,
+          "nodes": [
+            {
+              "instance_id": "s6_a",
+              "base_id": "node_12",
+              "title": "06 Humanize",
+              "custom_label": "Bỏ dấu vết máy, về giọng người",
+              "node_kind": "standard",
+              "column": 0,
+              "assigned_role_id": "agent",
+              "listings": []
+            },
+            {
+              "instance_id": "s6_r",
+              "base_id": "node_13",
+              "title": "Cổng duyệt 06",
+              "custom_label": "Chốt giọng văn sau humanize",
+              "node_kind": "standard",
+              "column": 0,
+              "assigned_role_id": "reviewer",
+              "listings": []
+            }
+          ],
+          "edges_config": [
+            {
+              "edge_id": "edge_80462_600",
+              "from_instance": "s6_a",
+              "to_instance": "s6_r",
+              "message_label": "Gửi duyệt",
+              "flow_type": "solid",
+              "color": "#10B981"
+            },
+            {
+              "edge_id": "edge_80462_955",
+              "from_instance": "s6_r",
+              "to_instance": "s6_a",
+              "message_label": "Sửa lại",
+              "flow_type": "dashed",
+              "color": "#EF4444"
+            },
+            {
+              "edge_id": "edge_80462_846",
+              "from_instance": "s6_r",
+              "to_instance": "s7_a",
+              "message_label": "Duyệt",
+              "flow_type": "solid",
+              "color": "#10B981"
+            }
+          ],
+          "next_frame_target": null
+        },
+        {
+          "frame_id": "frame_7",
+          "title": "07 Ảnh + internal link",
+          "order": 7,
+          "nodes": [
+            {
+              "instance_id": "s7_a",
+              "base_id": "node_14",
+              "title": "07 Ảnh + internal link",
+              "custom_label": "Chèn ảnh + gắn internal link",
+              "node_kind": "standard",
+              "column": 0,
+              "assigned_role_id": "agent",
+              "listings": [
+                {
+                  "id": "l7_drive",
+                  "type": "connector",
+                  "name": "Drive (kho ảnh & tài nguyên)"
+                }
+              ]
+            },
+            {
+              "instance_id": "s7_r",
+              "base_id": "node_15",
+              "title": "Cổng duyệt 07",
+              "custom_label": "Chốt ảnh + internal link",
+              "node_kind": "standard",
+              "column": 0,
+              "assigned_role_id": "reviewer",
+              "listings": []
+            }
+          ],
+          "edges_config": [
+            {
+              "edge_id": "edge_80462_97",
+              "from_instance": "s7_a",
+              "to_instance": "s7_r",
+              "message_label": "Gửi duyệt",
+              "flow_type": "solid",
+              "color": "#10B981"
+            },
+            {
+              "edge_id": "edge_80462_971",
+              "from_instance": "s7_r",
+              "to_instance": "s7_a",
+              "message_label": "Sửa lại",
+              "flow_type": "dashed",
+              "color": "#EF4444"
+            },
+            {
+              "edge_id": "edge_80462_641",
+              "from_instance": "s7_r",
+              "to_instance": "s8_a",
+              "message_label": "Duyệt",
+              "flow_type": "solid",
+              "color": "#10B981"
+            }
+          ],
+          "next_frame_target": null
+        },
+        {
+          "frame_id": "frame_8",
+          "title": "08 Final review",
+          "order": 8,
+          "nodes": [
+            {
+              "instance_id": "s8_a",
+              "base_id": "node_16",
+              "title": "08 Final review",
+              "custom_label": "Kiểm tra cuối & xuất Markdown + stage files",
+              "node_kind": "standard",
+              "column": 0,
+              "assigned_role_id": "agent",
+              "listings": [
+                {
+                  "id": "l8_drive",
+                  "type": "connector",
+                  "name": "Drive (lưu Markdown + stage)"
+                }
+              ]
+            },
+            {
+              "instance_id": "s8_block",
+              "base_id": "node_17",
+              "title": "Chặn YMYL 08",
+              "custom_label": "Chặn lần cuối nếu còn rủi ro YMYL",
+              "node_kind": "standard",
+              "column": 0,
+              "assigned_role_id": "reviewer",
+              "listings": []
+            },
+            {
+              "instance_id": "s8_r",
+              "base_id": "node_18",
+              "title": "Cổng duyệt cuối",
+              "custom_label": "Chốt bài Markdown sẵn sàng đăng",
+              "node_kind": "standard",
+              "column": 1,
+              "assigned_role_id": "reviewer",
+              "listings": []
+            }
+          ],
+          "edges_config": [
+            {
+              "edge_id": "edge_80462_274",
+              "from_instance": "s8_a",
+              "to_instance": "s8_r",
+              "message_label": "An toàn",
+              "flow_type": "solid",
+              "color": "#10B981"
+            },
+            {
+              "edge_id": "edge_80462_737",
+              "from_instance": "s8_a",
+              "to_instance": "s8_block",
+              "message_label": "Rủi ro YMYL",
+              "flow_type": "dashed",
+              "color": "#EF4444"
+            },
+            {
+              "edge_id": "edge_80462_232",
+              "from_instance": "s8_block",
+              "to_instance": "s8_a",
+              "message_label": "Sửa lại",
+              "flow_type": "dashed",
+              "color": "#EF4444"
+            },
+            {
+              "edge_id": "edge_80462_69",
+              "from_instance": "s8_block",
+              "to_instance": "s8_r",
+              "message_label": "Đã xử lý",
+              "flow_type": "solid",
+              "color": "#10B981"
+            }
+          ],
+          "next_frame_target": null
+        }
+      ]
+    }
+  ],
+  "active_diagram_id": "diag_1"
+}

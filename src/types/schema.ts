@@ -112,6 +112,28 @@ export interface ProjectSettings {
   horizontal_spacing?: number; // Configurable node horizontal gap (default 40px)
 }
 
+export type LegendItemKind = 'edge' | 'symbol' | 'node' | 'role' | 'custom';
+export type LegendItemSource = 'auto' | 'manual' | 'ai';
+
+export interface LegendItem {
+  id: string;
+  /** Deterministic key for auto-detected items (e.g. `edge:dashed:#EF4444`, `symbol:bot`, `node:storage`, `role:agent`) */
+  key: string;
+  kind: LegendItemKind;
+  label: string;
+  color?: string;
+  flow_type?: FlowType;
+  symbol?: CornerSymbol;
+  node_kind?: NodeKind;
+  visible: boolean;
+  source: LegendItemSource;
+}
+
+export interface LegendConfig {
+  enabled?: boolean;
+  items?: LegendItem[];
+}
+
 export interface DiagramSection {
   id: string;
   title: string;
@@ -122,6 +144,7 @@ export interface DiagramSection {
   nodes?: NodeInstance[];
   edges_config?: EdgeConfig[];
   edge_routes?: Record<string, EdgeRoute>;
+  legend?: LegendConfig;
 }
 
 export interface ProjectSchema {
@@ -135,6 +158,7 @@ export interface ProjectSchema {
   edges_config?: EdgeConfig[];
   /** Manual route overrides keyed by `${fromInstanceId}>${toInstanceId}`. Absent = automatic routing. */
   edge_routes?: Record<string, EdgeRoute>;
+  legend?: LegendConfig;
   /** Multi-diagram support: list of diagrams stacked vertically in project */
   diagrams?: DiagramSection[];
   active_diagram_id?: string;

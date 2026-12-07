@@ -285,6 +285,58 @@ export class ExportService {
       })
       .join('\n');
 
+    const legendsSvg = (layout.diagramLegends || [])
+      .filter((leg) => leg.enabled && leg.visibleItems.length > 0)
+      .map((leg) => {
+        const bg = isDark ? 'rgba(15, 23, 42, 0.9)' : 'rgba(255, 255, 255, 0.96)';
+        const border = isDark ? '#1E293B' : '#E2E8F0';
+        const textCol = isDark ? '#CBD5E1' : '#334155';
+        const mutedCol = isDark ? '#94A3B8' : '#64748B';
+        const chipsHtml = leg.visibleItems
+          .map((item) => {
+            let swatch = '';
+            if (item.kind === 'edge' || (item.kind === 'custom' && item.flow_type)) {
+              const stroke = item.color || (isDark ? '#94A3B8' : '#64748B');
+              const dash =
+                item.flow_type === 'dashed'
+                  ? 'stroke-dasharray="4 2.5"'
+                  : item.flow_type === 'dotted'
+                  ? 'stroke-dasharray="1.5 2"'
+                  : '';
+              swatch = `<svg width="24" height="10" viewBox="0 0 24 10" style="flex-shrink:0;"><line x1="1" y1="5" x2="18" y2="5" stroke="${stroke}" stroke-width="2" ${dash} stroke-linecap="round"/><polygon points="17,2 23,5 17,8" fill="${stroke}"/></svg>`;
+            } else if (item.kind === 'symbol' && item.symbol && item.symbol !== 'none') {
+              const defaultSymColors: Record<string, string> = {
+                bot: '#3B82F6',
+                check: '#F59E0B',
+                'user-action': '#8B5CF6',
+                timer: '#06B6D4',
+              };
+              const symColor = item.color || defaultSymColors[item.symbol] || '#3B82F6';
+              swatch = `<span style="width:18px;height:18px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;background:${symColor}${isDark ? '2B' : '20'};border:1px solid ${symColor}${isDark ? '66' : '50'};color:${symColor};flex-shrink:0;">${this.getSymbolSvg(item.symbol, 11)}</span>`;
+            } else if (item.kind === 'node') {
+              const isStorage = item.node_kind === 'storage';
+              const kindBg = isStorage ? '#0284C7' : '#7C3AED';
+              swatch = `<span style="width:16px;height:16px;border-radius:9999px;display:inline-flex;align-items:center;justify-content:center;background:${kindBg};color:#FFFFFF;flex-shrink:0;">${this.getSpecialIconSvg(isStorage ? 'storage' : 'mediator', 9)}</span>`;
+            } else {
+              swatch = `<span style="width:10px;height:10px;border-radius:9999px;display:inline-block;background:${item.color || '#3B82F6'};flex-shrink:0;"></span>`;
+            }
+            return `<span style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;">${swatch}<span style="font-weight:500;">${this.escapeXml(item.label)}</span></span>`;
+          })
+          .join('');
+
+        return `
+        <foreignObject x="${leg.x}" y="${leg.y}" width="${Math.max(400, leg.width)}" height="${leg.height + 6}" style="overflow: visible;">
+          <div xmlns="http://www.w3.org/1999/xhtml" style="display:flex;align-items:center;height:32px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+            <div style="display:inline-flex;align-items:center;gap:10px;padding:4px 10px;border-radius:8px;border:1px solid ${border};background:${bg};color:${textCol};font-size:11px;max-width:100%;overflow:hidden;">
+              <span style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:${mutedCol};white-space:nowrap;">Legend</span>
+              <span style="width:1px;height:14px;background:${border};flex-shrink:0;"></span>
+              <div style="display:inline-flex;align-items:center;gap:12px;">${chipsHtml}</div>
+            </div>
+          </div>
+        </foreignObject>`;
+      })
+      .join('\n');
+
     // Arrow marker colors matching canvas exactly
     const arrowNormalFill = isDark ? '#94A3B8' : '#64748B';
     const arrowMacroFill = isDark ? '#818CF8' : '#6366F1';
@@ -443,6 +495,7 @@ export class ExportService {
         ${framesSvg}
         ${edgesSvg}
         ${nodesSvg}
+        ${legendsSvg}
       </svg>
     </div>
 

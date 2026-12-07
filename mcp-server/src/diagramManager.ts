@@ -11,6 +11,10 @@ import {
   NodeKind,
   ValidationResult,
   NodeListingItem,
+  LegendConfig,
+  LegendItem,
+  LegendItemKind,
+  FlowType,
 } from './types.js';
 import { APP_VERSION, DEFAULT_ROLE_COLORS } from './constants.js';
 import { DiagramEngine } from './engine.js';
@@ -42,6 +46,15 @@ export interface CreateDiagramInput {
     color?: string;
   }>;
   horizontalSpacing?: number;
+  legend?: Array<{
+    kind: LegendItemKind;
+    label: string;
+    color?: string;
+    flowType?: FlowType;
+    symbol?: Exclude<CornerSymbol, 'none'>;
+    nodeKind?: Exclude<NodeKind, 'standard'>;
+    visible?: boolean;
+  }>;
 }
 
 export class DiagramManager {
@@ -185,7 +198,54 @@ export class DiagramManager {
       sourceFrame.edges_config.push(edgeObj);
     });
 
-    // 5. Build Final Schema
+    // 5. Build Final Schema (smart horizontalSpacing default when omitted)
+    const allEdges = frames.flatMap((f) => f.edges_config || []);
+    const edgePairKeys = new Set(allEdges.map((e) => `${e.from_instance}>${e.to_instance}`));
+    const hasBidirectional = allEdges.some((e) => edgePairKeys.has(`${e.to_instance}>${e.from_instance}`));
+    const hasComplexFrame = frames.some(
+      (f) => f.nodes.length >= 3 || f.nodes.some((n) => (n.column ?? 0) > 0)
+    );
+    const resolvedSpacing =
+      input.horizontalSpacing !== undefined
+        ? input.horizontalSpacing
+        : hasComplexFrame
+        ? 110
+        : hasBidirectional
+        ? 80
+        : 64;
+
+    const legendItems: LegendItem[] | undefined =
+      input.legend && input.legend.length > 0
+        ? input.legend.map((entry, idx) => {
+            const flowType: FlowType = entry.flowType || 'solid';
+            const normColor = entry.color ? entry.color.trim().toUpperCase() : 'DEFAULT';
+            const key =
+              entry.kind === 'edge'
+                ? `edge:${flowType}:${normColor}`
+                : entry.kind === 'symbol' && entry.symbol
+                  ? `symbol:${entry.symbol}`
+                  : entry.kind === 'node' && entry.nodeKind
+                    ? `node:${entry.nodeKind}`
+                    : `custom:ai_${idx + 1}`;
+            return {
+              id: `leg_ai_${idx + 1}_${key}`,
+              key,
+              kind: entry.kind,
+              label: entry.label,
+              ...(entry.color ? { color: entry.color } : {}),
+              ...(entry.kind === 'edge' ? { flow_type: flowType } : {}),
+              ...(entry.symbol ? { symbol: entry.symbol } : {}),
+              ...(entry.nodeKind ? { node_kind: entry.nodeKind } : {}),
+              visible: entry.visible ?? true,
+              source: 'ai' as const,
+            };
+          })
+        : undefined;
+
+    const legendConfig: LegendConfig | undefined = legendItems
+      ? { enabled: true, items: legendItems }
+      : undefined;
+
     const schema: ProjectSchema = {
       version: APP_VERSION,
       metadata: {
@@ -194,11 +254,12 @@ export class DiagramManager {
       },
       settings: {
         workspace_path: '',
-        horizontal_spacing: input.horizontalSpacing ?? 40,
+        horizontal_spacing: resolvedSpacing,
       },
       roles,
       node_palette: nodePalette,
       frames,
+      ...(legendConfig ? { legend: legendConfig } : {}),
       diagrams: [
         {
           id: 'diag_1',
@@ -207,6 +268,7 @@ export class DiagramManager {
           roles,
           node_palette: nodePalette,
           frames,
+          ...(legendConfig ? { legend: legendConfig } : {}),
         },
       ],
       active_diagram_id: 'diag_1',
@@ -235,16 +297,24 @@ export class DiagramManager {
     // 7. Broadcast via LiveSync
     LiveSyncServer.broadcastSchema(schema, `Tạo mới sơ đồ: "${input.projectName}"`);
 
+    // 8. Geometric & topology audit so AI agents can immediately fix crossings/overlaps
+    const audit = DiagramEngine.auditSchema(schema);
+    const auditSection =
+      audit.warnings.length > 0
+        ? `\n\n⚠️ Phát hiện ${audit.warnings.length} cảnh báo bố cục/luồng (khuyến nghị sửa ngay bằng wode_update_node hoặc tạo lại):\n${audit.warnings
+            .map((w) => `  - ${w}`)
+            .join('\n')}`
+        : '\n\n✅ Kiểm tra hình học & luồng: 0 xung đột, không chồng chéo dây/nhãn.';
+
     const nodeCount = frames.reduce((acc, f) => acc + f.nodes.length, 0);
     const edgeCount = frames.reduce((acc, f) => acc + f.edges_config.length, 0);
 
     const summary = `✅ Đã tạo thành công sơ đồ Wode "${input.projectName}":
 - Swimlanes / Roles: ${roles.length} (${roles.map((r) => r.name).join(', ')})
 - Frames (Phân đoạn): ${frames.length} (${frames.map((f) => f.title).join(', ')})
-- Nodes (Nhiệm vụ): ${nodeCount}
-- Edges (Dây nối/Flows): ${edgeCount}
+- Nodes (Nhiệm vụ): ${nodeCount} | Edges: ${edgeCount} | Spacing: ${resolvedSpacing}px
 - File JSON: ${jsonPath}
-${htmlPath ? `- File HTML Viewer (Offline): ${htmlPath}` : ''}`;
+${htmlPath ? `- File HTML Viewer (Offline): ${htmlPath}` : ''}${auditSection}`;
 
     return { schema, jsonPath, htmlPath, summary };
   }
@@ -693,6 +763,9 @@ ${htmlPath ? `- File HTML Viewer (Offline): ${htmlPath}` : ''}`;
           }
         });
       });
+
+      const audit = DiagramEngine.auditSchema(obj as ProjectSchema);
+      warnings.push(...audit.warnings);
 
       return {
         isValid: true,

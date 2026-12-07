@@ -10,7 +10,9 @@ import {
   DiagramSection,
   NodeInstance,
   EdgeConfig,
+  LegendItem,
 } from '../types/schema';
+import { resolveDiagramLegend } from './LegendService';
 import { CANVAS_DEFAULTS } from '../utils/constants';
 import { NODE_KIND_META } from '../utils/nodeKind';
 import {
@@ -140,12 +142,26 @@ export interface LayoutFrameOverlay {
   height: number;
 }
 
+export interface LayoutDiagramLegend {
+  diagramId: string;
+  diagramTitle: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  enabled: boolean;
+  visibleItems: LegendItem[];
+  allItems: LegendItem[];
+  hasNewDetected: boolean;
+}
+
 export interface LayoutResult {
   nodes: LayoutNode[];
   edges: LayoutEdge[];
   swimlanes: LayoutSwimlane[];
   frames: LayoutFrameOverlay[];
   diagramHeaders: LayoutDiagramHeader[];
+  diagramLegends: LayoutDiagramLegend[];
   canvasWidth: number;
   canvasHeight: number;
 }
@@ -179,6 +195,7 @@ function getDiagramList(schema: ProjectSchema): DiagramSection[] {
           nodes: schema.nodes || diag.nodes || [],
           edges_config: schema.edges_config || diag.edges_config || [],
           edge_routes: schema.edge_routes || diag.edge_routes || {},
+          legend: schema.legend ?? diag.legend,
         };
       }
       return {
@@ -189,6 +206,7 @@ function getDiagramList(schema: ProjectSchema): DiagramSection[] {
         nodes: diag.nodes || [],
         edges_config: diag.edges_config || [],
         edge_routes: diag.edge_routes || {},
+        legend: diag.legend,
       };
     });
   }
@@ -203,6 +221,7 @@ function getDiagramList(schema: ProjectSchema): DiagramSection[] {
       nodes: schema.nodes || [],
       edges_config: schema.edges_config || [],
       edge_routes: schema.edge_routes,
+      legend: schema.legend,
     },
   ];
 }
@@ -222,33 +241,39 @@ export class LayoutEngine {
     const computeNodeHeight = (
       nodeInst: typeof schema.frames[0]['nodes'][0],
       resolvedTitle: string,
-      nodeWidth: number
+      nodeWidth: number,
+      hasCornerIcon = true
     ): number => {
       const customLabel = nodeInst.custom_label || '';
-      const contentWidth = Math.max(40, nodeWidth - NODE_H_PADDING);
+      const hasListings = Boolean(nodeInst.listings && nodeInst.listings.length > 0);
+      const rightControlsW = (hasCornerIcon ? 22 : 0) + (hasListings ? 20 : 0);
+      const titleContentWidth = Math.max(40, nodeWidth - NODE_H_PADDING - rightControlsW);
+      const labelContentWidth = Math.max(40, nodeWidth - NODE_H_PADDING);
 
-      const titleLines = wrapTextToLines(resolvedTitle, contentWidth, NODE_TITLE_FONT);
+      // Bold title and Vietnamese diacritics render slightly wider than base 12px/11px
+      const titleLines = wrapTextToLines(resolvedTitle, titleContentWidth, NODE_TITLE_FONT * 1.08);
       const labelLines = customLabel
-        ? wrapTextToLines(customLabel, contentWidth, NODE_LABEL_FONT)
+        ? wrapTextToLines(customLabel, labelContentWidth, NODE_LABEL_FONT * 1.05)
         : [];
 
-      const PAD_V = 8;
-      const TITLE_LINE_HEIGHT = 16;
-      const LABEL_LINE_HEIGHT = 14;
+      const PAD_V = 12;
+      const TITLE_LINE_HEIGHT = 17;
+      const LABEL_LINE_HEIGHT = 16;
       const BLOCK_GAP = 6;
 
-      const titleBlock = Math.max(1, titleLines.length) * TITLE_LINE_HEIGHT;
+      const titleBlock = Math.max(1, Math.min(2, titleLines.length)) * TITLE_LINE_HEIGHT;
       // Without a note the renderer still reserves one hint line.
       const labelBlock = labelLines.length > 0 ? BLOCK_GAP + labelLines.length * LABEL_LINE_HEIGHT : 16;
 
-      let height = PAD_V * 2 + titleBlock + labelBlock;
+      let height = PAD_V + titleBlock + labelBlock;
 
-      if (
-        nodeInst.listings &&
-        nodeInst.listings.length > 0 &&
-        expandedListings.has(nodeInst.instance_id)
-      ) {
-        height += nodeInst.listings.length * 14 + 10;
+      if (hasListings) {
+        if (expandedListings.has(nodeInst.instance_id)) {
+          height += nodeInst.listings!.length * 16 + 10;
+        } else {
+          // Collapsed "N items" badge rendered at bottom of card
+          height += 16;
+        }
       }
       if (nodeInst.custom_height !== undefined && nodeInst.custom_height > 0) {
         return Math.max(height, nodeInst.custom_height);
@@ -272,6 +297,7 @@ export class LayoutEngine {
     const swimlanes: LayoutSwimlane[] = [];
     const frameOverlays: LayoutFrameOverlay[] = [];
     const diagramHeaders: LayoutDiagramHeader[] = [];
+    const diagramLegends: LayoutDiagramLegend[] = [];
 
     let currentDiagramTopY = 24;
     let maxContentWidthAcrossAll = 1100;
@@ -868,23 +894,31 @@ export class LayoutEngine {
               const topBottomY = top.y + top.height;
               const bottomTopY = bottom.y;
               const isDown = from.instanceId === top.instanceId;
-              const axisX = isDown ? midX - axisOffset : midX + axisOffset;
-              const cMidX = Math.round(midX);
+              const axisX = Math.round(isDown ? midX - axisOffset : midX + axisOffset);
+              const overlapLeft = Math.max(top.x, bottom.x);
+              const overlapRight = Math.min(top.x + top.width, bottom.x + bottom.width);
+              const portX = Math.max(overlapLeft + 16, Math.min(overlapRight - 16, axisX));
+              const startY = isDown ? topBottomY : bottomTopY;
+              const endY = isDown ? bottomTopY : topBottomY;
 
-              route.points = isDown
-                ? [
-                    { x: cMidX, y: topBottomY },
-                    { x: axisX, y: topBottomY },
-                    { x: axisX, y: bottomTopY },
-                    { x: cMidX, y: bottomTopY },
-                  ]
-                : [
-                    { x: cMidX, y: bottomTopY },
-                    { x: axisX, y: bottomTopY },
-                    { x: axisX, y: topBottomY },
-                    { x: cMidX, y: topBottomY },
-                  ];
-              route.labelX = Math.round(axisX);
+              if (Math.abs(portX - axisX) <= 1 || bottomTopY - topBottomY < 32) {
+                route.points = [
+                  { x: portX, y: startY },
+                  { x: portX, y: endY },
+                ];
+              } else {
+                const startStubY = isDown ? topBottomY + 14 : bottomTopY - 14;
+                const endStubY = isDown ? bottomTopY - 14 : topBottomY + 14;
+                route.points = [
+                  { x: portX, y: startY },
+                  { x: portX, y: startStubY },
+                  { x: axisX, y: startStubY },
+                  { x: axisX, y: endStubY },
+                  { x: portX, y: endStubY },
+                  { x: portX, y: endY },
+                ];
+              }
+              route.labelX = axisX;
               route.labelY = Math.round((topBottomY + bottomTopY) / 2);
               route.isManual = false;
             } else {
@@ -894,23 +928,32 @@ export class LayoutEngine {
               const leftRightX = leftNode.x + leftNode.width;
               const rightLeftX = rightNode.x;
               const isForward = from.instanceId === leftNode.instanceId;
-              const axisY = isForward ? midY - axisOffset : midY + axisOffset;
+              const axisY = Math.round(isForward ? midY - axisOffset : midY + axisOffset);
+              const overlapTop = Math.max(leftNode.y, rightNode.y);
+              const overlapBottom = Math.min(leftNode.y + leftNode.height, rightNode.y + rightNode.height);
+              const portY = Math.max(overlapTop + 12, Math.min(overlapBottom - 12, axisY));
+              const startX = isForward ? leftRightX : rightLeftX;
+              const endX = isForward ? rightLeftX : leftRightX;
 
-              route.points = isForward
-                ? [
-                    { x: leftRightX, y: midY },
-                    { x: leftRightX, y: axisY },
-                    { x: rightLeftX, y: axisY },
-                    { x: rightLeftX, y: midY },
-                  ]
-                : [
-                    { x: rightLeftX, y: midY },
-                    { x: rightLeftX, y: axisY },
-                    { x: leftRightX, y: axisY },
-                    { x: leftRightX, y: midY },
-                  ];
+              if (Math.abs(portY - axisY) <= 1 || rightLeftX - leftRightX < 32) {
+                route.points = [
+                  { x: startX, y: portY },
+                  { x: endX, y: portY },
+                ];
+              } else {
+                const startStubX = isForward ? leftRightX + 14 : rightLeftX - 14;
+                const endStubX = isForward ? rightLeftX - 14 : leftRightX + 14;
+                route.points = [
+                  { x: startX, y: portY },
+                  { x: startStubX, y: portY },
+                  { x: startStubX, y: axisY },
+                  { x: endStubX, y: axisY },
+                  { x: endStubX, y: portY },
+                  { x: endX, y: portY },
+                ];
+              }
               route.labelX = Math.round((leftRightX + rightLeftX) / 2);
-              route.labelY = Math.round(axisY);
+              route.labelY = axisY;
               route.isManual = false;
             }
           }
@@ -961,18 +1004,36 @@ export class LayoutEngine {
       // other edges (spec A: no pill may touch another pill or a foreign path).
       this.separateEdgeLabels(diag.id, layoutNodes, layoutEdges, bidirectionalKeys);
 
-      // Vertical gap before next diagram below (generous spacing for side-by-side comparison)
-      currentDiagramTopY = currentLaneY + 80;
+      // Per-diagram Legend row anchored at the bottom-left right underneath this diagram
+      const resolvedLegend = resolveDiagramLegend(diag);
+      diagramLegends.push({
+        diagramId: diag.id,
+        diagramTitle: diag.title || `Diagram ${diag.order}`,
+        x: 10,
+        y: currentLaneY + 10,
+        width: 0, // updated after totalWidth is known
+        height: 32,
+        enabled: resolvedLegend.enabled,
+        visibleItems: resolvedLegend.visibleItems,
+        allItems: resolvedLegend.allItems,
+        hasNewDetected: resolvedLegend.hasNewDetected,
+      });
+
+      // Vertical gap before next diagram below (room for this diagram's bottom-left Legend strip)
+      currentDiagramTopY = currentLaneY + 84;
     });
 
     const totalWidth = Math.max(1200, maxContentWidthAcrossAll + 120);
 
-    // Update widths for all swimlanes and diagram headers
+    // Update widths for all swimlanes, diagram headers, and diagram legends
     swimlanes.forEach((lane) => {
       lane.width = totalWidth;
     });
     diagramHeaders.forEach((dh) => {
       dh.width = totalWidth - 20;
+    });
+    diagramLegends.forEach((dl) => {
+      dl.width = totalWidth - 20;
     });
 
     const totalHeight = currentDiagramTopY + 40;
@@ -983,6 +1044,7 @@ export class LayoutEngine {
       swimlanes,
       frames: frameOverlays,
       diagramHeaders,
+      diagramLegends,
       canvasWidth: totalWidth,
       canvasHeight: totalHeight,
     };

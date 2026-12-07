@@ -9,6 +9,8 @@ import { EdgeRenderer } from './EdgeRenderer';
 import { NodeRenderer } from './NodeRenderer';
 import { EdgeEditorModal } from './EdgeEditorModal';
 import { EdgeRouteHandles, STRAIGHT_EDGE_HANDLE, EdgeHandleType } from './EdgeRouteHandles';
+import { LegendStripRenderer } from './LegendStripRenderer';
+import { LegendEditorModal } from './LegendEditorModal';
 import {
   Point,
   buildManualPoints,
@@ -74,6 +76,11 @@ export const DiagramCanvas: React.FC = () => {
     clearAllEdgeRoutes,
     setActiveDiagram,
     updateFrameWidth,
+    toggleDiagramLegend,
+    updateDiagramLegendItem,
+    addCustomLegendItem,
+    removeLegendItem,
+    syncDiagramLegend,
   } = useProjectStore();
 
   const {
@@ -121,6 +128,7 @@ export const DiagramCanvas: React.FC = () => {
   } | null>(null);
 
   const [editingEdge, setEditingEdge] = useState<LayoutEdge | null>(null);
+  const [editingLegendDiagId, setEditingLegendDiagId] = useState<string | null>(null);
   const [labelDragState, setLabelDragState] = useState<LabelDragState | null>(null);
   const justDraggedLabelRef = useRef(false);
 
@@ -1350,6 +1358,14 @@ export const DiagramCanvas: React.FC = () => {
             }}
           />
 
+          {/* Layer 1b: Per-Diagram Bottom-Left Legend Strip */}
+          <LegendStripRenderer
+            legends={layout.diagramLegends}
+            isDark={isDark}
+            onEditLegend={(diagId) => setEditingLegendDiagId(diagId)}
+            onToggleLegend={(diagId, enabled) => toggleDiagramLegend(diagId, enabled)}
+          />
+
           {/* Layer 2: Frame Overlays */}
           <FrameOverlayRenderer
             frames={layout.frames}
@@ -1675,6 +1691,40 @@ export const DiagramCanvas: React.FC = () => {
           }
         }}
       />
+
+      {/* Per-Diagram Hybrid Legend Editor Modal */}
+      {(() => {
+        const activeLegend = layout.diagramLegends.find((l) => l.diagramId === editingLegendDiagId);
+        return (
+          <LegendEditorModal
+            isOpen={Boolean(activeLegend)}
+            diagramTitle={activeLegend?.diagramTitle || ''}
+            enabled={activeLegend?.enabled ?? true}
+            items={activeLegend?.allItems || []}
+            hasNewDetected={activeLegend?.hasNewDetected ?? false}
+            isDark={isDark}
+            onClose={() => setEditingLegendDiagId(null)}
+            onToggleEnabled={(enabled) => {
+              if (activeLegend) toggleDiagramLegend(activeLegend.diagramId, enabled);
+            }}
+            onUpdateItem={(key, updates) => {
+              if (activeLegend) updateDiagramLegendItem(activeLegend.diagramId, key, updates);
+            }}
+            onAddCustomItem={(item) => {
+              if (activeLegend) addCustomLegendItem(activeLegend.diagramId, item);
+            }}
+            onRemoveItem={(key) => {
+              if (activeLegend) removeLegendItem(activeLegend.diagramId, key);
+            }}
+            onSyncFromDiagram={() => {
+              if (activeLegend) {
+                syncDiagramLegend(activeLegend.diagramId);
+                addToast('info', t('canvas.legendSync'));
+              }
+            }}
+          />
+        );
+      })()}
     </div>
   );
 };

@@ -1,4 +1,14 @@
-﻿import { ProjectSchema, Role, NodeInstance, EdgeConfig } from './types.js';
+﻿import {
+  ProjectSchema,
+  Role,
+  NodeInstance,
+  EdgeConfig,
+  CornerSymbol,
+  FlowType,
+  LegendConfig,
+  LegendItem,
+  NodeKind,
+} from './types.js';
 import { CANVAS_DEFAULTS } from './constants.js';
 
 // --- Deterministic text measurement (no DOM) â€” mirrors src/services/textMetrics.ts ---
@@ -323,6 +333,73 @@ export class DiagramEngine {
       });
     });
 
+    const usedVerticalChannels: Array<{ x: number; yMin: number; yMax: number }> = [];
+    const hitsNodeH = (y: number, x1: number, x2: number, ignoreA: string, ignoreB: string): boolean => {
+      const lo = Math.min(x1, x2);
+      const hi = Math.max(x1, x2);
+      return layoutNodes.some(
+        (n) =>
+          n.instanceId !== ignoreA &&
+          n.instanceId !== ignoreB &&
+          y >= n.y - 2 &&
+          y <= n.y + n.height + 2 &&
+          hi >= n.x - 2 &&
+          lo <= n.x + n.width + 2
+      );
+    };
+    const hitsNodeV = (x: number, y1: number, y2: number, ignoreA: string, ignoreB: string): boolean => {
+      const lo = Math.min(y1, y2);
+      const hi = Math.max(y1, y2);
+      return layoutNodes.some(
+        (n) =>
+          n.instanceId !== ignoreA &&
+          n.instanceId !== ignoreB &&
+          x >= n.x - 2 &&
+          x <= n.x + n.width + 2 &&
+          hi >= n.y - 2 &&
+          lo <= n.y + n.height + 2
+      );
+    };
+    const pickChannelX = (
+      sx: number,
+      sy: number,
+      tx: number,
+      ty: number,
+      fromId: string,
+      toId: string
+    ): number => {
+      const yMin = Math.min(sy, ty);
+      const yMax = Math.max(sy, ty);
+      const minX = Math.round(sx + 14);
+      const maxX = Math.round(tx - 14);
+      if (maxX <= minX) return Math.round((sx + tx) / 2);
+
+      const candidates: number[] = [];
+      for (const off of [20, 36, 52, 68, 84]) {
+        candidates.push(Math.round(sx + off));
+        candidates.push(Math.round(tx - off));
+      }
+      candidates.push(Math.round((sx + tx) / 2));
+
+      const unique = Array.from(new Set(candidates)).filter((c) => c >= minX && c <= maxX);
+      const isFree = (cx: number, checkChannelGap: boolean): boolean => {
+        if (hitsNodeV(cx, sy, ty, fromId, toId)) return false;
+        if (hitsNodeH(sy, sx, cx, fromId, toId)) return false;
+        if (hitsNodeH(ty, cx, tx, fromId, toId)) return false;
+        if (checkChannelGap) {
+          const overlapsChannel = usedVerticalChannels.some(
+            (ch) => Math.abs(ch.x - cx) < 14 && ch.yMin <= yMax && ch.yMax >= yMin
+          );
+          if (overlapsChannel) return false;
+        }
+        return true;
+      };
+
+      const best = unique.find((c) => isFree(c, true)) ?? unique.find((c) => isFree(c, false)) ?? Math.round(sx + 20);
+      usedVerticalChannels.push({ x: best, yMin, yMax });
+      return best;
+    };
+
     frames.forEach((frame) => {
       (frame.edges_config || []).forEach((edge) => {
         const fromNode = nodeMap.get(edge.from_instance);
@@ -357,28 +434,36 @@ export class DiagramEngine {
           // Downward edge on the left axis, upward edge on the right axis.
           const top = fromNode.y < toNode.y ? fromNode : toNode;
           const bottom = fromNode.y < toNode.y ? toNode : fromNode;
-          const midX = Math.round(top.x + top.width / 2 + (bottom.x + bottom.width / 2)) / 2;
-          const cMidX = Math.round(midX);
+          const midX = (top.x + top.width / 2 + bottom.x + bottom.width / 2) / 2;
           const topBottomY = top.y + top.height;
           const bottomTopY = bottom.y;
           const isDown = fromNode.instanceId === top.instanceId;
-          const axisX = isDown ? midX - axisOffset : midX + axisOffset;
+          const axisX = Math.round(isDown ? midX - axisOffset : midX + axisOffset);
+          const overlapLeft = Math.max(top.x, bottom.x);
+          const overlapRight = Math.min(top.x + top.width, bottom.x + bottom.width);
+          const portX = Math.max(overlapLeft + 16, Math.min(overlapRight - 16, axisX));
+          const startY = isDown ? topBottomY : bottomTopY;
+          const endY = isDown ? bottomTopY : topBottomY;
 
-          pts = isDown
-            ? [
-                { x: cMidX, y: topBottomY },
-                { x: axisX, y: topBottomY },
-                { x: axisX, y: bottomTopY },
-                { x: cMidX, y: bottomTopY },
-              ]
-            : [
-                { x: cMidX, y: bottomTopY },
-                { x: axisX, y: bottomTopY },
-                { x: axisX, y: topBottomY },
-                { x: cMidX, y: topBottomY },
-              ];
+          if (Math.abs(portX - axisX) <= 1 || bottomTopY - topBottomY < 32) {
+            pts = [
+              { x: portX, y: startY },
+              { x: portX, y: endY },
+            ];
+          } else {
+            const startStubY = isDown ? topBottomY + 14 : bottomTopY - 14;
+            const endStubY = isDown ? bottomTopY - 14 : topBottomY + 14;
+            pts = [
+              { x: portX, y: startY },
+              { x: portX, y: startStubY },
+              { x: axisX, y: startStubY },
+              { x: axisX, y: endStubY },
+              { x: portX, y: endStubY },
+              { x: portX, y: endY },
+            ];
+          }
           pathD = `M ${pts.map((p) => `${p.x} ${p.y}`).join(' L ')}`;
-          labelX = Math.round(axisX);
+          labelX = axisX;
           labelY = Math.round((topBottomY + bottomTopY) / 2);
         } else if (hasReverse && horizontallyAligned) {
           const leftNode = fromNode.x < toNode.x ? fromNode : toNode;
@@ -387,24 +472,33 @@ export class DiagramEngine {
           const leftRightX = leftNode.x + leftNode.width;
           const rightLeftX = rightNode.x;
           const isForward = fromNode.instanceId === leftNode.instanceId;
-          const axisY = isForward ? midY - axisOffset : midY + axisOffset;
+          const axisY = Math.round(isForward ? midY - axisOffset : midY + axisOffset);
+          const overlapTop = Math.max(leftNode.y, rightNode.y);
+          const overlapBottom = Math.min(leftNode.y + leftNode.height, rightNode.y + rightNode.height);
+          const portY = Math.max(overlapTop + 12, Math.min(overlapBottom - 12, axisY));
+          const startX = isForward ? leftRightX : rightLeftX;
+          const endX = isForward ? rightLeftX : leftRightX;
 
-          pts = isForward
-            ? [
-                { x: leftRightX, y: midY },
-                { x: leftRightX, y: axisY },
-                { x: rightLeftX, y: axisY },
-                { x: rightLeftX, y: midY },
-              ]
-            : [
-                { x: rightLeftX, y: midY },
-                { x: rightLeftX, y: axisY },
-                { x: leftRightX, y: axisY },
-                { x: leftRightX, y: midY },
-              ];
+          if (Math.abs(portY - axisY) <= 1 || rightLeftX - leftRightX < 32) {
+            pts = [
+              { x: startX, y: portY },
+              { x: endX, y: portY },
+            ];
+          } else {
+            const startStubX = isForward ? leftRightX + 14 : rightLeftX - 14;
+            const endStubX = isForward ? rightLeftX - 14 : leftRightX + 14;
+            pts = [
+              { x: startX, y: portY },
+              { x: startStubX, y: portY },
+              { x: startStubX, y: axisY },
+              { x: endStubX, y: axisY },
+              { x: endStubX, y: portY },
+              { x: endX, y: portY },
+            ];
+          }
           pathD = `M ${pts.map((p) => `${p.x} ${p.y}`).join(' L ')}`;
           labelX = Math.round((leftRightX + rightLeftX) / 2);
-          labelY = Math.round(axisY);
+          labelY = axisY;
         } else if (isVerticallyAligned && toNode.y > fromNode.y) {
           // Direct straight vertical flow: top to bottom
           const alignX = Math.round((fromCenterX + toCenterX) / 2);
@@ -444,13 +538,35 @@ export class DiagramEngine {
         } else {
           // Standard forward flow: orthogonal Z. Turn vertical right after the
           // source port so the run never sweeps through a node that sits between
-          // the two stages (the old straight BÃ©zier did exactly that).
-          const sourcePoint = { x: fromNode.x + fromNode.width, y: fromCenterY };
-          const targetPoint = { x: toNode.x, y: toCenterY };
+          // the two stages (the old straight Bézier did exactly that).
+          const sameLaneStraight = Math.abs(fromCenterY - toCenterY) < 1;
+          // If multiple edges enter the left side of toNode (or exit right side of fromNode),
+          // offset non-straight ports toward their origin/destination lane to prevent collinear overlap.
+          const targetIncomingCount = Array.from(allEdgePairs).filter((k) => k.endsWith(`>${edge.to_instance}`)).length;
+          const sourceOutgoingCount = Array.from(allEdgePairs).filter((k) => k.startsWith(`${edge.from_instance}>`)).length;
+
+          const sourceY =
+            !sameLaneStraight && sourceOutgoingCount > 1
+              ? Math.round(fromCenterY + (toCenterY > fromCenterY ? 12 : -12))
+              : fromCenterY;
+          const targetY =
+            !sameLaneStraight && targetIncomingCount > 1
+              ? Math.round(toCenterY + (fromCenterY < toCenterY ? -14 : 14))
+              : toCenterY;
+
+          const sourcePoint = { x: fromNode.x + fromNode.width, y: sourceY };
+          const targetPoint = { x: toNode.x, y: targetY };
           if (Math.abs(sourcePoint.y - targetPoint.y) < 1) {
             pts = [sourcePoint, targetPoint];
           } else {
-            const channelX = Math.round(sourcePoint.x + 20);
+            const channelX = pickChannelX(
+              sourcePoint.x,
+              sourcePoint.y,
+              targetPoint.x,
+              targetPoint.y,
+              fromNode.instanceId,
+              toNode.instanceId
+            );
             pts = [
               sourcePoint,
               { x: channelX, y: sourcePoint.y },
@@ -753,6 +869,10 @@ export class DiagramEngine {
       })
       .join('\n');
 
+    const legendSvgResult = this.buildLegendSvg(schema, layout.height, palette, isDark);
+    const totalSvgWidth = Math.max(layout.width, legendSvgResult.width);
+    const totalSvgHeight = layout.height + legendSvgResult.extraHeight;
+
     return `<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -791,7 +911,7 @@ export class DiagramEngine {
   </header>
   <main>
     <div class="canvas-container">
-      <svg width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" xmlns="http://www.w3.org/2000/svg">
+      <svg width="${totalSvgWidth}" height="${totalSvgHeight}" viewBox="0 0 ${totalSvgWidth} ${totalSvgHeight}" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <marker id="arrow-normal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
             <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="${palette.edgeColor}" />
@@ -804,6 +924,7 @@ export class DiagramEngine {
         ${framesSvg}
         ${edgesSvg}
         ${nodesSvg}
+        ${legendSvgResult.svg}
       </svg>
     </div>
   </main>
@@ -818,6 +939,218 @@ ${jsonSource}
   </script>
 </body>
 </html>`;
+  }
+
+  private static resolveLegendItems(schema: ProjectSchema): LegendItem[] {
+    const saved: LegendConfig | undefined = schema.legend ?? schema.diagrams?.[0]?.legend;
+    if (saved?.enabled === false) return [];
+
+    const symbolLabels: Record<Exclude<CornerSymbol, 'none'>, string> = {
+      bot: 'AI / Tự động',
+      check: 'Cổng duyệt / Kiểm tra',
+      'user-action': 'Thao tác người dùng',
+      timer: 'Chờ / Hẹn giờ',
+    };
+    const nodeKindLabels: Record<Exclude<NodeKind, 'standard'>, string> = {
+      storage: 'Kho dữ liệu / Storage',
+      mediator: 'Kênh trung gian',
+    };
+
+    const autoItems: LegendItem[] = [];
+    const tplMap = new Map((schema.node_palette || []).map((t) => [t.base_id, t]));
+    const allEdges = (schema.frames || []).flatMap((f) => f.edges_config || []);
+    const edgeGroups = new Map<string, { flowType: FlowType; color: string; labels: Map<string, number> }>();
+
+    for (const e of allEdges) {
+      const flowType: FlowType = e.flow_type || 'solid';
+      const color = (e.color || '').trim().toUpperCase() || 'DEFAULT';
+      const key = `edge:${flowType}:${color}`;
+      if (!edgeGroups.has(key)) {
+        edgeGroups.set(key, { flowType, color, labels: new Map() });
+      }
+      const lbl = (e.message_label || '').trim();
+      if (lbl) {
+        const counts = edgeGroups.get(key)!.labels;
+        counts.set(lbl, (counts.get(lbl) || 0) + 1);
+      }
+    }
+
+    edgeGroups.forEach((grp, key) => {
+      const topLabels = Array.from(grp.labels.entries())
+        .sort((a, b) => b[1] - a[1])
+        .map(([lbl]) => lbl)
+        .filter((l) => l.length > 0 && l.length <= 22)
+        .slice(0, 2);
+      const col = grp.color === 'DEFAULT' ? undefined : grp.color;
+      const upper = (col || '').toUpperCase();
+      let label = topLabels.join(' · ');
+      if (!label) {
+        if (grp.flowType === 'dashed') {
+          label = upper === '#EF4444' || upper === '#DC2626' ? 'Sửa lại / Cảnh báo' : 'Luồng phản hồi';
+        } else if (grp.flowType === 'dotted') {
+          label = 'Thông báo / Bất đồng bộ';
+        } else {
+          label = upper === '#10B981' || upper === '#059669' ? 'Luồng chính / Duyệt' : 'Luồng xử lý';
+        }
+      }
+      autoItems.push({
+        id: `leg_${key}`,
+        key,
+        kind: 'edge',
+        flow_type: grp.flowType,
+        ...(col ? { color: col } : {}),
+        label,
+        visible: true,
+        source: 'auto',
+      });
+    });
+
+    const symbolDefaultColors: Record<Exclude<CornerSymbol, 'none'>, string> = {
+      bot: '#3B82F6',
+      check: '#F59E0B',
+      'user-action': '#8B5CF6',
+      timer: '#06B6D4',
+    };
+    const roleColorMap = new Map((schema.roles || []).map((r) => [r.id, r.color]));
+    const symbolColors = new Map<Exclude<CornerSymbol, 'none'>, Map<string, number>>();
+    const usedKinds = new Set<Exclude<NodeKind, 'standard'>>();
+    for (const f of schema.frames || []) {
+      for (const n of f.nodes || []) {
+        const tpl = tplMap.get(n.base_id);
+        const sym = tpl?.corner_symbol || 'none';
+        const resolvedColor = tpl?.color || roleColorMap.get(tpl?.role_id || n.assigned_role_id || '');
+        if (sym !== 'none') {
+          if (!symbolColors.has(sym)) symbolColors.set(sym, new Map());
+          if (resolvedColor) {
+            const counts = symbolColors.get(sym)!;
+            counts.set(resolvedColor, (counts.get(resolvedColor) || 0) + 1);
+          }
+        }
+        const kind = tpl?.node_kind || n.node_kind || 'standard';
+        if (kind === 'storage' || kind === 'mediator') usedKinds.add(kind);
+      }
+    }
+
+    symbolColors.forEach((counts, sym) => {
+      const topColor = Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0];
+      const key = `symbol:${sym}`;
+      autoItems.push({
+        id: `leg_${key}`,
+        key,
+        kind: 'symbol',
+        symbol: sym,
+        color: topColor || symbolDefaultColors[sym],
+        label: symbolLabels[sym],
+        visible: true,
+        source: 'auto',
+      });
+    });
+
+    usedKinds.forEach((kind) => {
+      const key = `node:${kind}`;
+      autoItems.push({
+        id: `leg_${key}`,
+        key,
+        kind: 'node',
+        node_kind: kind,
+        color: kind === 'storage' ? '#0284C7' : '#7C3AED',
+        label: nodeKindLabels[kind],
+        visible: true,
+        source: 'auto',
+      });
+    });
+
+    const savedItems = saved?.items || [];
+    if (savedItems.length === 0) return autoItems.filter((i) => i.visible);
+
+    const autoKeySet = new Set(autoItems.map((i) => i.key));
+    const merged: LegendItem[] = [];
+    const included = new Set<string>();
+    for (const item of savedItems) {
+      const explicit = item.kind === 'custom' || item.source === 'manual' || item.source === 'ai';
+      if (explicit || autoKeySet.has(item.key)) {
+        merged.push(item);
+        included.add(item.key);
+      }
+    }
+    for (const autoItem of autoItems) {
+      if (!included.has(autoItem.key)) merged.push(autoItem);
+    }
+    return merged.filter((i) => i.visible);
+  }
+
+  private static buildLegendSvg(
+    schema: ProjectSchema,
+    baseHeight: number,
+    palette: { cardBg: string; cardBorder: string; textFill: string; nodeLabel: string; edgeColor: string },
+    isDark: boolean
+  ): { svg: string; width: number; extraHeight: number } {
+    const items = this.resolveLegendItems(schema);
+    if (items.length === 0) return { svg: '', width: 0, extraHeight: 0 };
+
+    const barX = 10;
+    const barY = baseHeight + 10;
+    const barHeight = 32;
+    const titleW = textWidth('Chú giải:', 11) + 16;
+    let curX = 12 + titleW;
+
+    const itemChunks: string[] = [];
+    for (const item of items) {
+      const itemLabel = this.escapeXml(item.label);
+      const lblW = textWidth(item.label, 11);
+      const swatchW = item.kind === 'edge' ? 24 : 16;
+      const itemWidth = swatchW + 6 + lblW + 14;
+
+      let swatchSvg = '';
+      const x0 = barX + curX;
+      const midY = barY + barHeight / 2;
+
+      if (item.kind === 'edge') {
+        const stroke = item.color || palette.edgeColor;
+        const dash =
+          item.flow_type === 'dashed'
+            ? 'stroke-dasharray="4 3"'
+            : item.flow_type === 'dotted'
+              ? 'stroke-dasharray="1.5 2.5"'
+              : '';
+        swatchSvg = `<line x1="${x0}" y1="${midY}" x2="${x0 + 18}" y2="${midY}" stroke="${stroke}" stroke-width="2" ${dash} /><polygon points="${x0 + 17},${midY - 3} ${x0 + 23},${midY} ${x0 + 17},${midY + 3}" fill="${stroke}" />`;
+      } else if (item.kind === 'symbol') {
+        const badgeColor =
+          item.color ||
+          (item.symbol === 'bot'
+            ? '#3B82F6'
+            : item.symbol === 'check'
+              ? '#F59E0B'
+              : item.symbol === 'timer'
+                ? '#06B6D4'
+                : '#8B5CF6');
+        const glyph =
+          item.symbol === 'bot' ? 'AI' : item.symbol === 'check' ? '✓' : item.symbol === 'timer' ? '⏱' : '●';
+        swatchSvg = `<rect x="${x0 + 1}" y="${midY - 7}" width="14" height="14" rx="4" fill="${badgeColor}28" stroke="${badgeColor}88" stroke-width="1.2" /><text x="${x0 + 8}" y="${midY + 3}" text-anchor="middle" font-size="8" font-weight="700" fill="${badgeColor}" font-family="system-ui, sans-serif">${glyph}</text>`;
+      } else if (item.kind === 'node') {
+        const nodeCol = item.color || (item.node_kind === 'storage' ? '#0284C7' : '#7C3AED');
+        swatchSvg = `<rect x="${x0 + 1}" y="${midY - 6}" width="14" height="12" rx="3" fill="${nodeCol}22" stroke="${nodeCol}" stroke-width="1.4" />`;
+      } else {
+        const dotCol = item.color || '#64748B';
+        swatchSvg = `<circle cx="${x0 + 8}" cy="${midY}" r="5" fill="${dotCol}" />`;
+      }
+
+      itemChunks.push(
+        `<g>${swatchSvg}<text x="${x0 + swatchW + 6}" y="${midY + 4}" font-size="11" font-weight="500" fill="${palette.textFill}" font-family="system-ui, sans-serif">${itemLabel}</text></g>`
+      );
+      curX += itemWidth;
+    }
+
+    const barWidth = Math.max(180, curX + 4);
+    const barFill = isDark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.95)';
+    const svg = `
+        <g data-legend-strip="true">
+          <rect x="${barX}" y="${barY}" width="${barWidth}" height="${barHeight}" rx="8" fill="${barFill}" stroke="${palette.cardBorder}" stroke-width="1" />
+          <text x="${barX + 12}" y="${barY + 20}" font-size="11" font-weight="700" fill="${palette.nodeLabel}" font-family="system-ui, sans-serif">Chú giải:</text>
+          ${itemChunks.join('\n          ')}
+        </g>`;
+
+    return { svg, width: barX + barWidth + 16, extraHeight: 52 };
   }
 
   /**
@@ -925,6 +1258,211 @@ ${jsonSource}
       }
       placed.push(pillAt(e.labelX, e.labelY, width));
     }
+  }
+
+  /**
+   * Audits geometry (label overlaps, path-vs-node, edge crossings/overlaps) and
+   * AI-agent flow topology (exit node column, backward intra-frame edges, spacing).
+   */
+  public static auditSchema(schema: ProjectSchema): { warnings: string[]; errors: string[] } {
+    const layout = this.calculate(schema);
+    const warnings: string[] = [];
+    const errors: string[] = [];
+
+    interface Box {
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+    }
+    const hits = (a: Box, b: Box, m = 0): boolean =>
+      a.x < b.x + b.w + m && a.x + a.w + m > b.x && a.y < b.y + b.h + m && a.y + a.h + m > b.y;
+    const orient = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) =>
+      (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    const onSeg = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) =>
+      Math.min(ax, bx) <= cx && cx <= Math.max(ax, bx) && Math.min(ay, by) <= cy && cy <= Math.max(ay, by);
+    const segXSeg = (
+      ax: number, ay: number, bx: number, by: number,
+      cx: number, cy: number, dx: number, dy: number
+    ): boolean => {
+      const o1 = orient(ax, ay, bx, by, cx, cy);
+      const o2 = orient(ax, ay, bx, by, dx, dy);
+      const o3 = orient(cx, cy, dx, dy, ax, ay);
+      const o4 = orient(cx, cy, dx, dy, bx, by);
+      if (o1 * o2 < 0 && o3 * o4 < 0) return true;
+      if (o1 === 0 && onSeg(ax, ay, bx, by, cx, cy)) return true;
+      if (o2 === 0 && onSeg(ax, ay, bx, by, dx, dy)) return true;
+      if (o3 === 0 && onSeg(cx, cy, dx, dy, ax, ay)) return true;
+      if (o4 === 0 && onSeg(cx, cy, dx, dy, bx, by)) return true;
+      return false;
+    };
+    const segHitsBox = (a: LayoutPoint, b: LayoutPoint, r: Box): boolean => {
+      if (a.x > r.x && a.x < r.x + r.w && a.y > r.y && a.y < r.y + r.h) return true;
+      if (b.x > r.x && b.x < r.x + r.w && b.y > r.y && b.y < r.y + r.h) return true;
+      const x2 = r.x + r.w;
+      const y2 = r.y + r.h;
+      return (
+        segXSeg(a.x, a.y, b.x, b.y, r.x, r.y, x2, r.y) ||
+        segXSeg(a.x, a.y, b.x, b.y, x2, r.y, x2, y2) ||
+        segXSeg(a.x, a.y, b.x, b.y, x2, y2, r.x, y2) ||
+        segXSeg(a.x, a.y, b.x, b.y, r.x, y2, r.x, r.y)
+      );
+    };
+
+    const pillBox = (e: LayoutEdge): Box | undefined => {
+      if (!e.label) return undefined;
+      const s = pillSize(e.label);
+      return { x: e.labelX - s.width / 2, y: e.labelY - s.height / 2, w: s.width, h: s.height };
+    };
+
+    // 1. Pill overlaps & pill-node overlaps
+    for (let i = 0; i < layout.edges.length; i++) {
+      const ei = layout.edges[i];
+      const bi = pillBox(ei);
+      if (bi) {
+        for (const n of layout.nodes) {
+          if (hits(bi, { x: n.x, y: n.y, w: n.width, h: n.height }, 0)) {
+            warnings.push(`Nhãn "${ei.label}" (${ei.fromNode.title} -> ${ei.toNode.title}) đè lên node "${n.title}".`);
+          }
+        }
+        for (let j = i + 1; j < layout.edges.length; j++) {
+          const ej = layout.edges[j];
+          const bj = pillBox(ej);
+          if (bj && hits(bi, bj, 6)) {
+            warnings.push(`Nhãn "${ei.label}" đè lên nhãn "${ej.label}".`);
+          }
+        }
+      }
+      // Path piercing node
+      for (const n of layout.nodes) {
+        if (n.instanceId === ei.fromInstanceId || n.instanceId === ei.toInstanceId) continue;
+        const nBox: Box = { x: n.x, y: n.y, w: n.width, h: n.height };
+        for (let k = 0; k < ei.points.length - 1; k++) {
+          if (segHitsBox(ei.points[k], ei.points[k + 1], nBox)) {
+            warnings.push(`Đường nối "${ei.fromNode.title} -> ${ei.toNode.title}" xuyên qua node "${n.title}".`);
+            break;
+          }
+        }
+      }
+    }
+
+    // 2. Edge crossings & collinear overlaps
+    const EPS = 0.5;
+    for (let i = 0; i < layout.edges.length; i++) {
+      const ea = layout.edges[i];
+      for (let j = i + 1; j < layout.edges.length; j++) {
+        const eb = layout.edges[j];
+        let hit = false;
+        for (let p = 0; p < ea.points.length - 1 && !hit; p++) {
+          const a = ea.points[p];
+          const b = ea.points[p + 1];
+          for (let q = 0; q < eb.points.length - 1 && !hit; q++) {
+            const c = eb.points[q];
+            const d = eb.points[q + 1];
+            const o1 = orient(a.x, a.y, b.x, b.y, c.x, c.y);
+            const o2 = orient(a.x, a.y, b.x, b.y, d.x, d.y);
+            const o3 = orient(c.x, c.y, d.x, d.y, a.x, a.y);
+            const o4 = orient(c.x, c.y, d.x, d.y, b.x, b.y);
+            if (o1 * o2 < 0 && o3 * o4 < 0) {
+              warnings.push(
+                `Hai luồng cắt chéo nhau: "${ea.fromNode.title} -> ${ea.toNode.title}" (${ea.label || 'không nhãn'}) cắt "${eb.fromNode.title} -> ${eb.toNode.title}" (${eb.label || 'không nhãn'}).`
+              );
+              hit = true;
+            } else {
+              const abH = Math.abs(a.y - b.y) <= EPS;
+              const cdH = Math.abs(c.y - d.y) <= EPS;
+              const abV = Math.abs(a.x - b.x) <= EPS;
+              const cdV = Math.abs(c.x - d.x) <= EPS;
+              const overlapH =
+                abH && cdH && Math.abs(a.y - c.y) <= EPS &&
+                Math.min(Math.max(a.x, b.x), Math.max(c.x, d.x)) - Math.max(Math.min(a.x, b.x), Math.min(c.x, d.x)) >= 8;
+              const overlapV =
+                abV && cdV && Math.abs(a.x - c.x) <= EPS &&
+                Math.min(Math.max(a.y, b.y), Math.max(c.y, d.y)) - Math.max(Math.min(a.y, b.y), Math.min(c.y, d.y)) >= 8;
+              if (overlapH || overlapV) {
+                warnings.push(
+                  `Hai luồng chạy đè lên nhau: "${ea.fromNode.title} -> ${ea.toNode.title}" và "${eb.fromNode.title} -> ${eb.toNode.title}".`
+                );
+                hit = true;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 3. Topology checks per frame
+    const nodeLayoutById = new Map<string, LayoutNode>(layout.nodes.map((n) => [n.instanceId, n]));
+    const frameNodeCols = new Map<string, number>();
+    const frameMaxCol = new Map<string, number>();
+    for (const frame of schema.frames || []) {
+      const fNodes = layout.nodes.filter((n) => n.frameId === frame.frame_id);
+      const uniqueXs = Array.from(new Set(fNodes.map((n) => Math.round(n.x)))).sort((a, b) => a - b);
+      fNodes.forEach((n) => {
+        const col = Math.max(0, uniqueXs.indexOf(Math.round(n.x)));
+        frameNodeCols.set(n.instanceId, col);
+        frameMaxCol.set(n.frameId, Math.max(frameMaxCol.get(n.frameId) ?? 0, col));
+      });
+    }
+
+    const edgeSet = new Set(
+      schema.frames.flatMap((f) => (f.edges_config || []).map((e) => `${e.from_instance}>${e.to_instance}`))
+    );
+
+    let hasMultiColFrame = false;
+    for (const frame of schema.frames || []) {
+      const maxCol = frameMaxCol.get(frame.frame_id) ?? 0;
+      if (maxCol > 0 || (frame.nodes?.length ?? 0) >= 3) hasMultiColFrame = true;
+
+      for (const n of frame.nodes || []) {
+        if ((n.title || '').length > 35) {
+          warnings.push(`Tiêu đề node "${n.title}" dài ${n.title.length} ký tự (nên <= 35 ký tự).`);
+        }
+      }
+
+      for (const e of frame.edges_config || []) {
+        const fromL = nodeLayoutById.get(e.from_instance);
+        const toL = nodeLayoutById.get(e.to_instance);
+        if (!fromL || !toL) continue;
+        const fromCol = frameNodeCols.get(e.from_instance) ?? 0;
+        const toCol = frameNodeCols.get(e.to_instance) ?? 0;
+
+        if (fromL.frameId !== toL.frameId && maxCol > 0 && fromCol < maxCol) {
+          warnings.push(
+            `Frame "${frame.title}": Node xuất luồng "${fromL.title}" nằm ở cột ${fromCol} trong khi frame còn cột ${maxCol}. Hãy đặt node nối sang frame tiếp theo ở cột ngoài cùng bên phải (column: ${maxCol}) để tránh cắt dây.`
+          );
+        }
+
+        const isBidirectional = edgeSet.has(`${e.to_instance}>${e.from_instance}`);
+        if (fromL.frameId === toL.frameId && fromCol > toCol && !isBidirectional && e.flow_type !== 'dashed') {
+          warnings.push(
+            `Frame "${frame.title}": Luồng "${fromL.title} -> ${toL.title}" đi lùi cột (${fromCol} -> ${toCol}). Hãy bố trí thuận từ trái sang phải.`
+          );
+        }
+        if (fromL.frameId === toL.frameId && fromCol > toCol && !isBidirectional && e.flow_type === 'dashed') {
+          // Check if there is a forward edge exiting from toCol to another frame — classic triangle conflict
+          const targetExitsFrame = (frame.edges_config || []).some((other) => {
+            if (other.from_instance !== e.to_instance) return false;
+            const otherTo = nodeLayoutById.get(other.to_instance);
+            return otherTo && otherTo.frameId !== frame.frame_id;
+          });
+          if (targetExitsFrame) {
+            warnings.push(
+              `Frame "${frame.title}": Luồng "${fromL.title} -> ${toL.title}" đi lùi từ cột ${fromCol} về cột ${toCol} (nơi đang xuất ra frame tiếp theo), dễ gây tam giác cắt dây. Hãy đặt bước xử lý ở cột ${toCol} và cổng duyệt cuối ở cột ${fromCol}.`
+            );
+          }
+        }
+      }
+    }
+
+    const spacing = schema.settings?.horizontal_spacing ?? CANVAS_DEFAULTS.DEFAULT_HORIZONTAL_SPACING;
+    if (hasMultiColFrame && spacing < 80) {
+      warnings.push(
+        `Khoảng cách ngang horizontalSpacing=${spacing}px khá hẹp cho sơ đồ có frame nhiều cột/nhánh rẽ; khuyến nghị >= 100px.`
+      );
+    }
+
+    return { warnings, errors };
   }
 
   private static escapeXml(unsafe: string): string {    return unsafe.replace(/[<>&'"]/g, (c) => {

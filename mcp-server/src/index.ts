@@ -23,7 +23,7 @@ const server = new McpServer({
 // ---------------------------------------------------------------------------
 server.tool(
   'wode_create_diagram',
-  'Tạo một sơ đồ quy trình dạng phân làn (Swimlane Workflow Diagram) hoàn chỉnh cho Wode trong 1 bước. Tự động liên kết các node, tạo frame, phân làn role và xuất file JSON cùng file HTML (viewer offline).',
+  'Tạo một sơ đồ quy trình dạng phân làn (Swimlane Workflow Diagram) hoàn chỉnh cho Wode trong 1 bước. Tự động liên kết các node, tính spacing, kiểm tra xung đột hình học (cắt dây/đè nhãn/sai cột) và xuất JSON + HTML. Quy tắc vàng: (1) Node xuất sang frame kế tiếp PHẢI ở cột ngoài cùng bên phải của frame hiện tại; (2) Luồng phụ (như Chặn YMYL) đi thuận từ trái sang phải (col 0 -> col 1), không nối tam giác đi lùi col 1 -> col 0 khi col 0 nối sang frame sau.',
   {
     projectName: z.string().describe('Tên sơ đồ quy trình (ví dụ: "Quy trình Đặt hàng và Thanh toán TMĐT")'),
     filePath: z.string().optional().describe('Đường dẫn lưu file JSON (mặc định: ./<projectName>.json)'),
@@ -59,7 +59,7 @@ server.tool(
             .number()
             .optional()
             .describe(
-              'Chỉ số cột (0, 1, 2...) trong frame. Các node ở làn khác nhau có cùng cột sẽ tự động xếp thẳng đứng, giúp đường nối đi từ trên xuống dưới gọn gàng, tránh chéo luồng.'
+              'Chỉ số cột (0, 1, 2...) trong frame. Node ở các làn khác nhau có cùng column sẽ xếp thẳng đứng. QUAN TRỌNG: nếu frame có nhánh rẽ >= 2 cột, node xuất luồng sang frame kế tiếp PHẢI nằm ở cột lớn nhất bên phải.'
             ),
           cornerSymbol: z
             .enum(['user-action', 'bot', 'check', 'timer', 'none'])
@@ -96,7 +96,28 @@ server.tool(
         })
       )
       .describe('Danh sách các đường nối / luồng trao đổi thông điệp giữa các node'),
-    horizontalSpacing: z.number().optional().default(40).describe('Khoảng cách ngang giữa các node (pixel, mặc định: 40)'),
+    horizontalSpacing: z
+      .number()
+      .optional()
+      .describe(
+        'Khoảng cách ngang giữa các cột (pixel). Bỏ trống để Wode tự chọn (110px nếu có nhánh rẽ/nhiều cột, 80px nếu có luồng 2 chiều, 64px mặc định). Không đặt < 80px khi frame có >= 2 cột.'
+      ),
+    legend: z
+      .array(
+        z.object({
+          kind: z.enum(['edge', 'symbol', 'node', 'custom']).describe('Loại ký hiệu: edge (nét mũi tên), symbol (icon góc node), node (loại node đặc biệt), custom (chú thích tùy chỉnh)'),
+          label: z.string().describe('Ý nghĩa hiển thị của ký hiệu (ví dụ: "Luồng duyệt chính", "Vòng lặp trả lại", "AI xử lý tự động")'),
+          color: z.string().optional().describe('Mã màu hex đại diện (nếu có)'),
+          flowType: z.enum(['solid', 'dashed', 'dotted']).optional().describe('Kiểu nét vẽ nếu kind=edge'),
+          symbol: z.enum(['user-action', 'bot', 'check', 'timer']).optional().describe('Icon góc nếu kind=corner_symbol'),
+          nodeKind: z.enum(['storage', 'mediator']).optional().describe('Loại node đặc biệt nếu kind=node_kind'),
+          visible: z.boolean().optional().default(true).describe('Có hiển thị mục này trong legend không'),
+        })
+      )
+      .optional()
+      .describe(
+        'Danh sách chú giải (Legend) tùy chọn để giải thích ngữ nghĩa ký hiệu. Nếu bỏ trống, Wode sẽ tự động quét (Auto-Scan) tất cả nét mũi tên, icon góc và loại node đặc biệt đang dùng.'
+      ),
   },
   async (args) => {
     try {
@@ -365,7 +386,7 @@ server.tool(
 // ---------------------------------------------------------------------------
 server.tool(
   'wode_validate_diagram',
-  'Kiểm tra tính toàn vẹn cú pháp và logic của sơ đồ Wode (kiểm tra các liên kết dây nối, frame, role).',
+  'Kiểm tra tính toàn vẹn cú pháp JSON, logic liên kết, hình học bố cục (đè nhãn, cắt chéo dây, xuyên node) và topology luồng (node xuất frame sai cột, luồng đi lùi gây xung đột) của sơ đồ Wode.',
   {
     filePath: z.string().describe('Đường dẫn file .json hoặc .html cần kiểm tra'),
   },
@@ -419,12 +440,47 @@ server.resource(
 3. **Nodes (Nhiệm vụ / Bước xử lý)**: Nằm bên trong 1 Frame và thuộc 1 Role. Có title ngắn và custom_label mô tả chi tiết.
 4. **Edges (Đường nối / Flows)**: Luồng dữ liệu giữa các Node (từ node này sang node khác), có kèm message_label (tên API, payload, sự kiện) và kiểu nét (solid, dashed, dotted).
 
-## 2. Quy Tắc Thiết Kế Sơ Đồ Đẹp:
-- Đặt tên Role ngắn gọn, đại diện cho thực thể chịu trách nhiệm.
-- Chia quy trình thành 2 - 5 Frame hợp lý theo thứ tự tiến trình nghiệp vụ.
-- Đặt tên Node là động từ + danh từ (ví dụ: "Nhập thông tin thanh toán", "Xác thực OTP", "Trừ tiền tài khoản"), tối đa 35 ký tự.
-- Ghi rõ nội dung giao tiếp trên Edge bằng 2-3 từ (ví dụ: "Gửi duyệt" thay vì "trình duyệt", "200 OK", "POST /checkout").
+## 2. Quy Tắc Thiết Kế Sơ Đồ Không Chồng Chéo:
+- Đặt tên Role ngắn gọn theo thực thể chịu trách nhiệm (vd: "Agent AI", "Người duyệt", "Hệ thống").
+- Đặt tên Node động từ + danh từ, tối đa 35 ký tự. Ghi rõ tool/connector ở \`listings\` đúng theo từng quy trình (không trộn tool của quy trình khác).
+- Nhãn Edge chỉ 2–3 từ (vd: "Gửi duyệt", "Sửa lại", "Duyệt", "Rủi ro YMYL").
+- **Chuyển làn cùng bước (Vertical)**: Xếp 2 node cùng \`column\` (ví dụ \`column: 0\`) để dây đi thẳng đứng.
+- **Bước kế tiếp cùng làn hoặc rẽ nhánh (Left-to-Right)**: Tăng \`column\` sang phải (\`col 0 -> col 1\`).
+- **Quy tắc Exit Node Rightmost**: Khi Frame có >= 2 cột, node nối sang Frame tiếp theo BẮT BUỘC đặt ở cột lớn nhất bên phải (ví dụ \`Cổng duyệt\` ở \`col 1\`, không đặt \`Cổng duyệt\` ở \`col 0\` rồi để \`Chặn YMYL\` ở \`col 1\` nối ngược về \`col 0\`).
+- **Spacing**: Để trống \`horizontalSpacing\` để Wode tự tối ưu (110px cho frame nhiều cột, 80px cho luồng 2 chiều).
+- **Tự kiểm tra**: Nếu \`wode_create_diagram\` trả về cảnh báo \`⚠️\`, hãy sửa lại \`column\` / thứ tự node rồi gọi lại trước khi kết thúc.
 `,
+      },
+    ],
+  })
+);
+
+// ---------------------------------------------------------------------------
+// PROMPT: wode-diagram (Reusable workflow prompt for MCP clients like DeepSeek)
+// ---------------------------------------------------------------------------
+server.prompt(
+  'wode-diagram',
+  'Quy trình chuẩn để AI Agent vẽ sơ đồ Wode từ bảng Excel / đặc tả mà không bị cắt dây hay đè nhãn.',
+  {
+    targetSpec: z.string().describe('Dòng workflow trong bảng hoặc mô tả quy trình cần vẽ'),
+  },
+  async ({ targetSpec }) => ({
+    messages: [
+      {
+        role: 'user',
+        content: {
+          type: 'text',
+          text: `Hãy vẽ sơ đồ Wode cho: ${targetSpec}
+
+Tuân thủ bắt buộc:
+1. Cô lập đúng 1 workflow: chỉ dùng đúng Input, Các bước chính, Điểm cần duyệt, Output và Connector phụ thuộc của dòng/đặc tả này (không trộn connector từ dòng khác).
+2. Thiết kế Left-to-Right & Exit Node Rightmost:
+   - Cùng bước khác làn -> đặt cùng column (nối dọc).
+   - Cùng làn hoặc nhánh rẽ -> tăng column (0 -> 1).
+   - Khi frame có >= 2 cột, node xuất luồng sang frame tiếp theo (ví dụ Cổng duyệt) PHẢI ở column lớn nhất bên phải; nhánh chặn/xử lý phụ nằm ở column bên trái và hội tụ về Cổng duyệt.
+3. Tiêu đề node <= 35 ký tự, nhãn edge 2-3 từ ("Gửi duyệt", "Sửa lại", "Duyệt", "Rủi ro YMYL", "Đã xử lý"). Bỏ trống horizontalSpacing để Wode tự chọn.
+4. Gọi wode_create_diagram; nếu kết quả có cảnh báo ⚠️ thì tự sửa column/edge và chạy lại cho tới khi đạt 0 xung đột.`,
+        },
       },
     ],
   })

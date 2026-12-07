@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import { ProjectSchema, Role, NodeTemplate, Frame, NodeInstance, EdgeConfig, NodeBorderAnchor, EdgeRoute, DiagramSection, TabSession } from '../types/schema';
+import { ProjectSchema, Role, NodeTemplate, Frame, NodeInstance, EdgeConfig, NodeBorderAnchor, EdgeRoute, DiagramSection, TabSession, LegendItem, LegendConfig } from '../types/schema';
 import { LayoutEngine, LayoutNode, LayoutFrameOverlay } from '../services/LayoutEngine';
+import { resolveDiagramLegend } from '../services/LegendService';
 
 import { generateRoleId, generateNodeId, generateFrameId, generateInstanceId, generateDiagramId, generateDuplicateTitle } from '../utils/idGenerator';
 import { formatISOTimestamp } from '../utils/dateFormat';
@@ -33,6 +34,16 @@ interface ProjectState {
   setProjectName: (name: string) => void;
   loadSchema: (schema: ProjectSchema) => void;
   appendDiagramFromFile: (loadedSchema: ProjectSchema) => { addedCount: number; diagramTitle: string };
+  openSchemasInSeparateTabs: (items: { schema: ProjectSchema; fileName?: string }[]) => {
+    openedCount: number;
+    tabIds: string[];
+  };
+  openSchemasInSingleTab: (
+    items: { schema: ProjectSchema; fileName?: string }[],
+    target?: 'current' | 'new_tab'
+  ) => { addedCount: number; firstTitle: string };
+  splitDiagramToTab: (diagramId: string) => string | null;
+  splitAllDiagramsToTabs: () => number;
   newProject: () => void;
   markClean: () => void;
   setHorizontalSpacing: (spacing: number) => void;
@@ -112,6 +123,20 @@ interface ProjectState {
   updateDiagramTitle: (diagramId: string, title: string) => void;
   setActiveDiagram: (diagramId: string) => void;
 
+  // Per-Diagram Hybrid Legend (Auto-scan + Manual/AI override)
+  toggleDiagramLegend: (diagramId: string, enabled?: boolean) => void;
+  updateDiagramLegendItem: (
+    diagramId: string,
+    itemKey: string,
+    updates: Partial<Omit<LegendItem, 'id' | 'key'>>
+  ) => void;
+  addCustomLegendItem: (
+    diagramId: string,
+    item: Omit<LegendItem, 'id' | 'key' | 'source' | 'visible'> & { visible?: boolean }
+  ) => void;
+  removeLegendItem: (diagramId: string, itemKey: string) => void;
+  syncDiagramLegend: (diagramId: string) => void;
+
   // Standalone / Frameless nodes & edges
   addStandaloneNode: (baseId: string) => string;
   removeStandaloneNode: (instanceId: string) => void;
@@ -180,6 +205,7 @@ export function syncActiveDiagramToDiagrams(schema: ProjectSchema): DiagramSecti
         nodes: schema.nodes || [],
         edges_config: schema.edges_config || [],
         edge_routes: schema.edge_routes || {},
+        legend: schema.legend ?? diag.legend,
       };
     }
     return {
@@ -244,6 +270,194 @@ export function updateActiveDiagramInSchema(
     diagrams: updatedDiagrams,
   };
 }
+
+const isSchemaBlank = (schema: ProjectSchema): boolean => {
+  const hasRootContent =
+    (schema.roles?.length || 0) > 0 ||
+    (schema.frames?.length || 0) > 0 ||
+    (schema.nodes?.length || 0) > 0;
+  if (hasRootContent) return false;
+  const diags = schema.diagrams || [];
+  return diags.every(
+    (d) =>
+      (d.roles?.length || 0) === 0 &&
+      (d.frames?.length || 0) === 0 &&
+      (d.nodes?.length || 0) === 0
+  );
+};
+
+const normalizeLoadedSchema = (raw: ProjectSchema, fallbackTitle?: string): ProjectSchema => {
+  const baseTitle = raw.metadata?.project_name || fallbackTitle || 'Diagram 1';
+  let diagrams = raw.diagrams;
+  if (!diagrams || diagrams.length === 0) {
+    diagrams = [
+      {
+        id: 'diag_1',
+        title: baseTitle,
+        order: 1,
+        roles: raw.roles || [],
+        node_palette: raw.node_palette || [],
+        frames: raw.frames || [],
+        nodes: raw.nodes || [],
+        edges_config: raw.edges_config || [],
+        edge_routes: raw.edge_routes || {},
+        legend: raw.legend,
+      },
+    ];
+  } else {
+    diagrams = diagrams.map((d, idx) => ({
+      ...d,
+      title: d.title || (idx === 0 ? baseTitle : `Diagram ${idx + 1}`),
+      order: d.order || idx + 1,
+      roles: d.roles || [],
+      node_palette: d.node_palette || [],
+      frames: d.frames || [],
+      nodes: d.nodes || [],
+      edges_config: d.edges_config || [],
+      edge_routes: d.edge_routes || {},
+      legend: d.legend ?? (idx === 0 ? raw.legend : undefined),
+    }));
+  }
+  const activeId = raw.active_diagram_id || diagrams[0].id;
+  const activeDiagram = diagrams.find((d) => d.id === activeId) || diagrams[0];
+
+  return {
+    ...raw,
+    metadata: {
+      project_name: baseTitle,
+      updated_at: raw.metadata?.updated_at || formatISOTimestamp(),
+    },
+    settings: {
+      workspace_path: raw.settings?.workspace_path ?? '',
+      horizontal_spacing: raw.settings?.horizontal_spacing,
+    },
+    roles: activeDiagram.roles || [],
+    node_palette: activeDiagram.node_palette || [],
+    diagrams,
+    active_diagram_id: activeDiagram.id,
+    frames: activeDiagram.frames || [],
+    nodes: activeDiagram.nodes || [],
+    edges_config: activeDiagram.edges_config || [],
+    edge_routes: activeDiagram.edge_routes || {},
+    legend: activeDiagram.legend,
+  };
+};
+
+const remapDiagramSection = (
+  diag: DiagramSection,
+  fallbackRoles: Role[],
+  fallbackPalette: NodeTemplate[],
+  order: number,
+  fallbackTitle: string
+): DiagramSection => {
+  const newDiagId = generateDiagramId();
+  const frameIdMap = new Map<string, string>();
+  const instanceIdMap = new Map<string, string>();
+
+  (diag.frames || []).forEach((f) => {
+    frameIdMap.set(f.frame_id, generateFrameId());
+    (f.nodes || []).forEach((n) => {
+      instanceIdMap.set(n.instance_id, generateInstanceId(n.base_id));
+    });
+  });
+
+  const remappedFrames: Frame[] = (diag.frames || []).map((f, fIdx) => {
+    const newFrameId = frameIdMap.get(f.frame_id) || generateFrameId();
+    const newNextTarget =
+      f.next_frame_target && frameIdMap.has(f.next_frame_target)
+        ? frameIdMap.get(f.next_frame_target)!
+        : null;
+
+    const remappedNodes: NodeInstance[] = (f.nodes || []).map((n) => ({
+      ...n,
+      instance_id: instanceIdMap.get(n.instance_id) || generateInstanceId(n.base_id),
+      custom_y: undefined,
+    }));
+
+    const remappedEdges: EdgeConfig[] = (f.edges_config || [])
+      .filter((e) => instanceIdMap.has(e.from_instance) && instanceIdMap.has(e.to_instance))
+      .map((e) => ({
+        ...e,
+        from_instance: instanceIdMap.get(e.from_instance)!,
+        to_instance: instanceIdMap.get(e.to_instance)!,
+      }));
+
+    return {
+      ...f,
+      frame_id: newFrameId,
+      order: fIdx + 1,
+      next_frame_target: newNextTarget,
+      nodes: remappedNodes,
+      edges_config: remappedEdges,
+    };
+  });
+
+  const remappedRoutes: Record<string, EdgeRoute> = {};
+  if (diag.edge_routes) {
+    Object.entries(diag.edge_routes).forEach(([key, route]) => {
+      const parts = key.split('>');
+      if (parts.length === 2 && instanceIdMap.has(parts[0]) && instanceIdMap.has(parts[1])) {
+        remappedRoutes[`${instanceIdMap.get(parts[0])!}>${instanceIdMap.get(parts[1])!}`] = {
+          sourceAnchor: route.sourceAnchor,
+          targetAnchor: route.targetAnchor,
+        };
+      }
+    });
+  }
+
+  const diagRoles = diag.roles && diag.roles.length > 0 ? diag.roles.map((r) => ({ ...r })) : fallbackRoles.map((r) => ({ ...r }));
+  const diagPalette =
+    diag.node_palette && diag.node_palette.length > 0
+      ? diag.node_palette.map((t) => ({ ...t }))
+      : fallbackPalette.map((t) => ({ ...t }));
+
+  return {
+    id: newDiagId,
+    title: diag.title || fallbackTitle,
+    order,
+    roles: diagRoles,
+    node_palette: diagPalette,
+    frames: remappedFrames,
+    nodes: diag.nodes || [],
+    edges_config: diag.edges_config || [],
+    edge_routes: remappedRoutes,
+    legend: diag.legend ? JSON.parse(JSON.stringify(diag.legend)) : undefined,
+  };
+};
+
+const diagramSectionToSchema = (diag: DiagramSection, settings?: ProjectSchema['settings']): ProjectSchema => {
+  const singleDiag: DiagramSection = {
+    ...diag,
+    order: 1,
+    roles: diag.roles || [],
+    node_palette: diag.node_palette || [],
+    frames: diag.frames || [],
+    nodes: diag.nodes || [],
+    edges_config: diag.edges_config || [],
+    edge_routes: diag.edge_routes || {},
+    legend: diag.legend,
+  };
+  return {
+    version: APP_VERSION,
+    metadata: {
+      project_name: singleDiag.title || 'Untitled Diagram',
+      updated_at: formatISOTimestamp(),
+    },
+    settings: {
+      workspace_path: settings?.workspace_path ?? '',
+      horizontal_spacing: settings?.horizontal_spacing ?? 40,
+    },
+    roles: singleDiag.roles || [],
+    node_palette: singleDiag.node_palette || [],
+    frames: singleDiag.frames,
+    nodes: singleDiag.nodes || [],
+    edges_config: singleDiag.edges_config || [],
+    edge_routes: singleDiag.edge_routes || {},
+    legend: singleDiag.legend,
+    diagrams: [singleDiag],
+    active_diagram_id: singleDiag.id,
+  };
+};
 
 const pushHistory = (past: ProjectSchema[], current: ProjectSchema): ProjectSchema[] => {
   const max = 40;
@@ -492,181 +706,233 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
     })),
 
   loadSchema: (schema) => {
-    let diagrams = schema.diagrams;
-    if (!diagrams || diagrams.length === 0) {
-      diagrams = [
-        {
-          id: 'diag_1',
-          title: schema.metadata?.project_name || 'Diagram 1',
-          order: 1,
-          roles: schema.roles || [],
-          node_palette: schema.node_palette || [],
-          frames: schema.frames || [],
-          edge_routes: schema.edge_routes || {},
-        },
-      ];
-    } else {
-      diagrams = diagrams.map((d, idx) => ({
-        ...d,
-        order: d.order || idx + 1,
-        roles: d.roles || [],
-        node_palette: d.node_palette || [],
-        frames: d.frames || [],
-        edge_routes: d.edge_routes || {},
-      }));
-    }
-    const activeId = schema.active_diagram_id || diagrams[0].id;
-    const activeDiagram = diagrams.find((d) => d.id === activeId) || diagrams[0];
-
-    set({
-      schema: {
-        ...schema,
-        roles: activeDiagram.roles || [],
-        node_palette: activeDiagram.node_palette || [],
-        diagrams,
-        active_diagram_id: activeDiagram.id,
-        frames: activeDiagram.frames,
-        edge_routes: activeDiagram.edge_routes || {},
-      },
-      past: [],
-      future: [],
-      isDirty: false,
+    const normalized = normalizeLoadedSchema(schema);
+    set((s) => {
+      const nextTabs = s.tabs.map((t) =>
+        t.id === s.activeTabId
+          ? {
+              ...t,
+              title: normalized.metadata.project_name || t.title,
+              schema: normalized,
+              past: [],
+              future: [],
+              isDirty: false,
+            }
+          : t
+      );
+      return {
+        tabs: nextTabs,
+        schema: normalized,
+        past: [],
+        future: [],
+        isDirty: false,
+      };
     });
   },
 
   appendDiagramFromFile: (loaded) => {
+    const res = get().openSchemasInSingleTab([{ schema: loaded }], 'current');
+    return { addedCount: res.addedCount, diagramTitle: res.firstTitle };
+  },
+
+  openSchemasInSeparateTabs: (items) => {
+    if (items.length === 0) return { openedCount: 0, tabIds: [] };
     const s = get();
-    const activeId = s.schema.active_diagram_id || s.schema.diagrams?.[0]?.id || 'diag_1';
 
-    // 1. Current diagrams (with their own roles, palette, frames, routes preserved)
-    const currentDiagrams: DiagramSection[] = (
-      s.schema.diagrams && s.schema.diagrams.length > 0
-        ? s.schema.diagrams
-        : [
-            {
-              id: activeId,
-              title: s.schema.metadata?.project_name || 'Diagram 1',
-              order: 1,
-              roles: s.schema.roles || [],
-              node_palette: s.schema.node_palette || [],
-              frames: s.schema.frames || [],
-              edge_routes: s.schema.edge_routes || {},
-            },
-          ]
-    ).map((d) => {
-      if (d.id === activeId) {
-        return {
-          ...d,
-          roles: s.schema.roles || d.roles || [],
-          node_palette: s.schema.node_palette || d.node_palette || [],
-          frames: s.schema.frames,
-          edge_routes: s.schema.edge_routes || {},
-        };
+    // Expand if user passed 1 multi-diagram file to split into separate tabs
+    const expandedSchemas: ProjectSchema[] = [];
+    if (items.length === 1) {
+      const norm = normalizeLoadedSchema(
+        items[0].schema,
+        items[0].fileName?.replace(/\.(json|html)$/i, '')
+      );
+      const diags = norm.diagrams || [];
+      if (diags.length > 1) {
+        diags.forEach((d) => expandedSchemas.push(diagramSectionToSchema(d, norm.settings)));
+      } else {
+        expandedSchemas.push(norm);
       }
-      return d;
+    } else {
+      items.forEach((item) => {
+        const norm = normalizeLoadedSchema(
+          item.schema,
+          item.fileName?.replace(/\.(json|html)$/i, '')
+        );
+        expandedSchemas.push(norm);
+      });
+    }
+
+    const canReuseActive = !s.isDirty && isSchemaBlank(s.schema);
+    const createdTabIds: string[] = [];
+    let nextTabs = [...s.tabs];
+    let firstTargetTabId = s.activeTabId;
+    let firstTargetSchema = expandedSchemas[0];
+
+    expandedSchemas.forEach((normSchema, idx) => {
+      const tabTitle = normSchema.metadata?.project_name || `Diagram ${idx + 1}`;
+      if (idx === 0 && canReuseActive) {
+        firstTargetTabId = s.activeTabId;
+        createdTabIds.push(s.activeTabId);
+        nextTabs = nextTabs.map((t) =>
+          t.id === s.activeTabId
+            ? {
+                ...t,
+                title: tabTitle,
+                schema: normSchema,
+                past: [],
+                future: [],
+                isDirty: false,
+                currentFilePath: null,
+              }
+            : t
+        );
+      } else {
+        const newTabId = `tab_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
+        const newTab: TabSession = {
+          id: newTabId,
+          title: tabTitle,
+          type: 'user',
+          schema: normSchema,
+          past: [],
+          future: [],
+          isDirty: false,
+          currentFilePath: null,
+        };
+        nextTabs.push(newTab);
+        createdTabIds.push(newTabId);
+        if (idx === 0) {
+          firstTargetTabId = newTabId;
+          firstTargetSchema = normSchema;
+        }
+      }
     });
 
-    // 2. Incoming file roles & palette (for the new diagram to keep independently)
-    const incomingRoles: Role[] = (loaded.roles || []).map((r) => ({ ...r }));
-    const incomingPalette: NodeTemplate[] = (loaded.node_palette || []).map((t) => ({ ...t }));
+    set({
+      tabs: nextTabs,
+      activeTabId: firstTargetTabId,
+      schema: firstTargetSchema,
+      past: [],
+      future: [],
+      isDirty: false,
+      currentFilePath: null,
+    });
 
-    // 3. Extract incoming diagrams
-    const rawIncomingDiagrams: DiagramSection[] =
-      loaded.diagrams && loaded.diagrams.length > 0
-        ? loaded.diagrams
-        : [
-            {
-              id: generateDiagramId(),
-              title: loaded.metadata?.project_name || 'Sơ đồ bổ sung',
-              order: 1,
-              roles: incomingRoles,
-              node_palette: incomingPalette,
-              frames: loaded.frames || [],
-              edge_routes: loaded.edge_routes || {},
-            },
-          ];
+    return { openedCount: expandedSchemas.length, tabIds: createdTabIds };
+  },
 
-    // 4. Remap IDs in each incoming diagram to prevent collisions with existing canvas,
-    // and strictly isolate its nodes, frames, edges, and routes.
-    const remappedDiagrams: DiagramSection[] = rawIncomingDiagrams.map((diag, diagIdx) => {
-      const newDiagId = generateDiagramId();
-      const frameIdMap = new Map<string, string>();
-      const instanceIdMap = new Map<string, string>();
+  openSchemasInSingleTab: (items, target = 'current') => {
+    if (items.length === 0) return { addedCount: 0, firstTitle: '' };
+    const s = get();
 
-      // Register new unique IDs for each frame and node instance in THIS diagram
-      diag.frames.forEach((f) => {
-        frameIdMap.set(f.frame_id, generateFrameId());
-        f.nodes.forEach((n) => {
-          instanceIdMap.set(n.instance_id, generateInstanceId(n.base_id));
+    const extractDiagramsFromItems = (startOrder: number): DiagramSection[] => {
+      const collected: DiagramSection[] = [];
+      let order = startOrder;
+      items.forEach((item, fileIdx) => {
+        const fallbackTitle =
+          item.schema.metadata?.project_name ||
+          item.fileName?.replace(/\.(json|html)$/i, '') ||
+          `Sơ đồ ${fileIdx + 1}`;
+        const norm = normalizeLoadedSchema(item.schema, fallbackTitle);
+        const incomingRoles = norm.roles || [];
+        const incomingPalette = norm.node_palette || [];
+        (norm.diagrams || []).forEach((diag, diagIdx) => {
+          collected.push(
+            remapDiagramSection(
+              diag,
+              incomingRoles,
+              incomingPalette,
+              order++,
+              diag.title || (diagIdx === 0 ? fallbackTitle : `${fallbackTitle} #${diagIdx + 1}`)
+            )
+          );
         });
       });
+      return collected;
+    };
 
-      const remappedFrames: Frame[] = diag.frames.map((f, fIdx) => {
-        const newFrameId = frameIdMap.get(f.frame_id) || generateFrameId();
-        // next_frame_target MUST ONLY point to a frame within THIS diagram
-        const newNextTarget =
-          f.next_frame_target && frameIdMap.has(f.next_frame_target)
-            ? frameIdMap.get(f.next_frame_target)!
-            : null;
+    const reuseBlankActive = !s.isDirty && isSchemaBlank(s.schema);
 
-        const remappedNodes: NodeInstance[] = f.nodes.map((n) => ({
-          ...n,
-          instance_id: instanceIdMap.get(n.instance_id) || generateInstanceId(n.base_id),
-          custom_y: undefined, // Reset absolute Y coordinate to place node centered inside its new lane
-        }));
+    if (target === 'new_tab' || reuseBlankActive) {
+      const remapped = extractDiagramsFromItems(1);
+      const firstDiag = remapped[0];
+      const baseSettings = items[0].schema.settings || s.schema.settings;
+      const combinedTitle =
+        remapped.length > 1
+          ? `${firstDiag.title} (+${remapped.length - 1})`
+          : firstDiag.title;
 
-        // Filter and remap edges: BOTH from_instance AND to_instance MUST exist in THIS diagram's node map
-        const remappedEdges: EdgeConfig[] = (f.edges_config || [])
-          .filter((e) => instanceIdMap.has(e.from_instance) && instanceIdMap.has(e.to_instance))
-          .map((e) => ({
-            ...e,
-            from_instance: instanceIdMap.get(e.from_instance)!,
-            to_instance: instanceIdMap.get(e.to_instance)!,
-          }));
-
-        return {
-          ...f,
-          frame_id: newFrameId,
-          order: fIdx + 1,
-          next_frame_target: newNextTarget,
-          nodes: remappedNodes,
-          edges_config: remappedEdges,
-        };
-      });
-
-      // Remap edge routes strictly within this diagram (preserve anchors, drop old absolute waypoints)
-      const remappedRoutes: Record<string, EdgeRoute> = {};
-      if (diag.edge_routes) {
-        Object.entries(diag.edge_routes).forEach(([key, route]) => {
-          const parts = key.split('>');
-          if (parts.length === 2 && instanceIdMap.has(parts[0]) && instanceIdMap.has(parts[1])) {
-            const newFrom = instanceIdMap.get(parts[0])!;
-            const newTo = instanceIdMap.get(parts[1])!;
-            remappedRoutes[`${newFrom}>${newTo}`] = {
-              sourceAnchor: route.sourceAnchor,
-              targetAnchor: route.targetAnchor,
-            };
-          }
-        });
-      }
-
-      const diagRoles = diag.roles && diag.roles.length > 0 ? diag.roles : incomingRoles;
-      const diagPalette =
-        diag.node_palette && diag.node_palette.length > 0 ? diag.node_palette : incomingPalette;
-
-      return {
-        id: newDiagId,
-        title: diag.title || loaded.metadata?.project_name || `Sơ đồ bổ sung ${diagIdx + 1}`,
-        order: currentDiagrams.length + diagIdx + 1,
-        roles: diagRoles,
-        node_palette: diagPalette,
-        frames: remappedFrames,
-        edge_routes: remappedRoutes,
+      const combinedSchema: ProjectSchema = {
+        version: APP_VERSION,
+        metadata: {
+          project_name: combinedTitle,
+          updated_at: formatISOTimestamp(),
+        },
+        settings: {
+          workspace_path: baseSettings?.workspace_path ?? '',
+          horizontal_spacing: baseSettings?.horizontal_spacing ?? 40,
+        },
+        roles: firstDiag.roles || [],
+        node_palette: firstDiag.node_palette || [],
+        frames: firstDiag.frames || [],
+        nodes: firstDiag.nodes || [],
+        edges_config: firstDiag.edges_config || [],
+        edge_routes: firstDiag.edge_routes || {},
+        diagrams: remapped,
+        active_diagram_id: firstDiag.id,
       };
-    });
 
-    const allDiagrams = [...currentDiagrams, ...remappedDiagrams];
-    const firstAdded = remappedDiagrams[0];
+      if (reuseBlankActive) {
+        set((state) => ({
+          tabs: state.tabs.map((t) =>
+            t.id === state.activeTabId
+              ? {
+                  ...t,
+                  title: combinedTitle,
+                  schema: combinedSchema,
+                  past: [],
+                  future: [],
+                  isDirty: false,
+                  currentFilePath: null,
+                }
+              : t
+          ),
+          schema: combinedSchema,
+          past: [],
+          future: [],
+          isDirty: false,
+          currentFilePath: null,
+        }));
+      } else {
+        const newTabId = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const newTab: TabSession = {
+          id: newTabId,
+          title: combinedTitle,
+          type: 'user',
+          schema: combinedSchema,
+          past: [],
+          future: [],
+          isDirty: false,
+          currentFilePath: null,
+        };
+        set((state) => ({
+          tabs: [...state.tabs, newTab],
+          activeTabId: newTabId,
+          schema: combinedSchema,
+          past: [],
+          future: [],
+          isDirty: false,
+          currentFilePath: null,
+        }));
+      }
+
+      return { addedCount: remapped.length, firstTitle: firstDiag.title };
+    }
+
+    // Append into existing non-empty current tab
+    const currentDiagrams = syncActiveDiagramToDiagrams(s.schema);
+    const remapped = extractDiagramsFromItems(currentDiagrams.length + 1);
+    const allDiagrams = [...currentDiagrams, ...remapped];
+    const firstAdded = remapped[0];
 
     set({
       past: pushHistory(s.past, s.schema),
@@ -678,15 +944,125 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
         roles: firstAdded.roles || [],
         node_palette: firstAdded.node_palette || [],
         frames: firstAdded.frames,
+        nodes: firstAdded.nodes || [],
+        edges_config: firstAdded.edges_config || [],
         edge_routes: firstAdded.edge_routes || {},
       },
       isDirty: true,
     });
 
-    return {
-      addedCount: remappedDiagrams.length,
-      diagramTitle: firstAdded.title,
+    return { addedCount: remapped.length, firstTitle: firstAdded.title };
+  },
+
+  splitDiagramToTab: (diagramId) => {
+    const s = get();
+    const currentDiagrams = syncActiveDiagramToDiagrams(s.schema);
+    if (currentDiagrams.length <= 1) return null;
+
+    const targetDiag = currentDiagrams.find((d) => d.id === diagramId);
+    if (!targetDiag) return null;
+
+    const remaining = currentDiagrams
+      .filter((d) => d.id !== diagramId)
+      .map((d, idx) => ({ ...d, order: idx + 1 }));
+    const nextActiveInSource =
+      remaining.find((d) => d.id === s.schema.active_diagram_id) || remaining[0];
+
+    const updatedSourceSchema: ProjectSchema = {
+      ...s.schema,
+      diagrams: remaining,
+      active_diagram_id: nextActiveInSource.id,
+      roles: nextActiveInSource.roles || [],
+      node_palette: nextActiveInSource.node_palette || [],
+      frames: nextActiveInSource.frames || [],
+      nodes: nextActiveInSource.nodes || [],
+      edges_config: nextActiveInSource.edges_config || [],
+      edge_routes: nextActiveInSource.edge_routes || {},
     };
+
+    const newSchema = diagramSectionToSchema(targetDiag, s.schema.settings);
+    const newTabId = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const newTab: TabSession = {
+      id: newTabId,
+      title: targetDiag.title || 'Diagram',
+      type: 'user',
+      schema: newSchema,
+      past: [],
+      future: [],
+      isDirty: false,
+      currentFilePath: null,
+    };
+
+    const nextTabs = s.tabs
+      .map((t) =>
+        t.id === s.activeTabId
+          ? {
+              ...t,
+              schema: updatedSourceSchema,
+              past: pushHistory(s.past, s.schema),
+              future: [],
+              isDirty: true,
+            }
+          : t
+      )
+      .concat(newTab);
+
+    set({
+      tabs: nextTabs,
+      activeTabId: newTabId,
+      schema: newSchema,
+      past: [],
+      future: [],
+      isDirty: false,
+      currentFilePath: null,
+    });
+
+    return newTabId;
+  },
+
+  splitAllDiagramsToTabs: () => {
+    const s = get();
+    const currentDiagrams = syncActiveDiagramToDiagrams(s.schema);
+    if (currentDiagrams.length <= 1) return 0;
+
+    const [firstDiag, ...restDiags] = currentDiagrams;
+    const firstSchema = diagramSectionToSchema(firstDiag, s.schema.settings);
+
+    const newTabs: TabSession[] = restDiags.map((diag, idx) => ({
+      id: `tab_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+      title: diag.title || `Diagram ${idx + 2}`,
+      type: 'user',
+      schema: diagramSectionToSchema(diag, s.schema.settings),
+      past: [],
+      future: [],
+      isDirty: false,
+      currentFilePath: null,
+    }));
+
+    const nextTabs = s.tabs
+      .map((t) =>
+        t.id === s.activeTabId
+          ? {
+              ...t,
+              title: firstDiag.title || t.title,
+              schema: firstSchema,
+              past: pushHistory(s.past, s.schema),
+              future: [],
+              isDirty: true,
+            }
+          : t
+      )
+      .concat(newTabs);
+
+    set({
+      tabs: nextTabs,
+      schema: firstSchema,
+      past: [],
+      future: [],
+      isDirty: true,
+    });
+
+    return currentDiagrams.length;
   },
 
   newProject: () => set({ schema: createEmptySchema(), past: [], future: [], isDirty: false, currentFilePath: null }),
@@ -2022,7 +2398,157 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
         nodes: target.nodes || [],
         edges_config: target.edges_config || [],
         edge_routes: target.edge_routes || {},
+        legend: target.legend,
       },
+    });
+  },
+
+  toggleDiagramLegend: (diagramId, enabled) => {
+    const s = get();
+    const currentDiagrams = syncActiveDiagramToDiagrams(s.schema);
+    const updated = currentDiagrams.map((d) => {
+      if (d.id !== diagramId) return d;
+      const curEnabled = d.legend?.enabled ?? true;
+      const nextEnabled = enabled !== undefined ? enabled : !curEnabled;
+      const nextLegend: LegendConfig = { ...(d.legend || {}), enabled: nextEnabled };
+      return { ...d, legend: nextLegend };
+    });
+    const activeTarget = updated.find((d) => d.id === (s.schema.active_diagram_id || updated[0]?.id));
+    set({
+      past: pushHistory(s.past, s.schema),
+      future: [],
+      schema: {
+        ...s.schema,
+        diagrams: updated,
+        legend: activeTarget?.legend,
+      },
+      isDirty: true,
+    });
+  },
+
+  updateDiagramLegendItem: (diagramId, itemKey, updates) => {
+    const s = get();
+    const currentDiagrams = syncActiveDiagramToDiagrams(s.schema);
+    const updated = currentDiagrams.map((d) => {
+      if (d.id !== diagramId) return d;
+      const resolved = resolveDiagramLegend(d);
+      const nextItems = resolved.allItems.map((item) =>
+        item.key === itemKey
+          ? {
+              ...item,
+              ...updates,
+              source: updates.label !== undefined && item.source === 'auto' ? ('manual' as const) : (updates.source || item.source),
+            }
+          : item
+      );
+      return {
+        ...d,
+        legend: {
+          enabled: d.legend?.enabled ?? true,
+          items: nextItems,
+        },
+      };
+    });
+    const activeTarget = updated.find((d) => d.id === (s.schema.active_diagram_id || updated[0]?.id));
+    set({
+      past: pushHistory(s.past, s.schema),
+      future: [],
+      schema: {
+        ...s.schema,
+        diagrams: updated,
+        legend: activeTarget?.legend,
+      },
+      isDirty: true,
+    });
+  },
+
+  addCustomLegendItem: (diagramId, item) => {
+    const s = get();
+    const currentDiagrams = syncActiveDiagramToDiagrams(s.schema);
+    const updated = currentDiagrams.map((d) => {
+      if (d.id !== diagramId) return d;
+      const resolved = resolveDiagramLegend(d);
+      const id = `leg_custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const newItem: LegendItem = {
+        ...item,
+        id,
+        key: `custom:${id}`,
+        visible: item.visible ?? true,
+        source: 'manual',
+      };
+      return {
+        ...d,
+        legend: {
+          enabled: true,
+          items: [...resolved.allItems, newItem],
+        },
+      };
+    });
+    const activeTarget = updated.find((d) => d.id === (s.schema.active_diagram_id || updated[0]?.id));
+    set({
+      past: pushHistory(s.past, s.schema),
+      future: [],
+      schema: {
+        ...s.schema,
+        diagrams: updated,
+        legend: activeTarget?.legend,
+      },
+      isDirty: true,
+    });
+  },
+
+  removeLegendItem: (diagramId, itemKey) => {
+    const s = get();
+    const currentDiagrams = syncActiveDiagramToDiagrams(s.schema);
+    const updated = currentDiagrams.map((d) => {
+      if (d.id !== diagramId) return d;
+      const resolved = resolveDiagramLegend(d);
+      const nextItems = resolved.allItems.filter((item) => item.key !== itemKey);
+      return {
+        ...d,
+        legend: {
+          enabled: d.legend?.enabled ?? true,
+          items: nextItems,
+        },
+      };
+    });
+    const activeTarget = updated.find((d) => d.id === (s.schema.active_diagram_id || updated[0]?.id));
+    set({
+      past: pushHistory(s.past, s.schema),
+      future: [],
+      schema: {
+        ...s.schema,
+        diagrams: updated,
+        legend: activeTarget?.legend,
+      },
+      isDirty: true,
+    });
+  },
+
+  syncDiagramLegend: (diagramId) => {
+    const s = get();
+    const currentDiagrams = syncActiveDiagramToDiagrams(s.schema);
+    const updated = currentDiagrams.map((d) => {
+      if (d.id !== diagramId) return d;
+      const resolved = resolveDiagramLegend(d);
+      return {
+        ...d,
+        legend: {
+          enabled: d.legend?.enabled ?? true,
+          items: resolved.allItems,
+        },
+      };
+    });
+    const activeTarget = updated.find((d) => d.id === (s.schema.active_diagram_id || updated[0]?.id));
+    set({
+      past: pushHistory(s.past, s.schema),
+      future: [],
+      schema: {
+        ...s.schema,
+        diagrams: updated,
+        legend: activeTarget?.legend,
+      },
+      isDirty: true,
     });
   },
 

@@ -49,7 +49,7 @@ export const STRAIGHT_ALIGN_TOLERANCE = 18;
 
 const TURN_COST = 5;
 const OVERLAP_COST = 14;
-const CROSSING_COST = 2.5;
+const CROSSING_COST = 25;
 const PREFERRED_COLUMN_BIAS = 0.03;
 
 const DX = [1, 0, -1, 0];
@@ -261,9 +261,9 @@ export function getNodeSidePort(
   // Multi-edge distribution: evenly spaced, centered in the middle of the side
   const isHorizontal = side === 'top' || side === 'bottom';
   const totalLength = isHorizontal ? node.width : node.height;
-  const margin = Math.min(12, totalLength * 0.1);
+  const margin = Math.min(10, totalLength * 0.1);
   const availableLength = Math.max(10, totalLength - 2 * margin);
-  const maxSpacing = 20;
+  const maxSpacing = isHorizontal ? 24 : 28;
   const spacing = Math.min(maxSpacing, availableLength / (totalCount - 1));
   const offset = (index - (totalCount - 1) / 2) * spacing;
 
@@ -720,7 +720,9 @@ function searchCells(
   start: { c: number; r: number },
   goal: { c: number; r: number },
   preferredCol: number,
-  win: Window
+  win: Window,
+  startDir: number,
+  goalDir: number
 ): { c: number; r: number }[] | null {
   const W = win.c1 - win.c0 + 1;
   const H = win.r1 - win.r0 + 1;
@@ -733,7 +735,7 @@ function searchCells(
   const stateOf = (c: number, r: number, d: number) => ((r - win.r0) * W + (c - win.c0)) * 4 + d;
   const heuristic = (c: number, r: number) => Math.abs(c - goal.c) + Math.abs(r - goal.r);
 
-  const startState = stateOf(start.c, start.r, 0);
+  const startState = stateOf(start.c, start.r, startDir);
   g[startState] = 0;
   heap.push(heuristic(start.c, start.r), startState);
 
@@ -747,7 +749,7 @@ function searchCells(
     const c = (cellIdx % W) + win.c0;
     const r = Math.floor(cellIdx / W) + win.r0;
 
-    if (c === goal.c && r === goal.r && d !== 2) {
+    if (c === goal.c && r === goal.r && d === goalDir) {
       const cells: { c: number; r: number }[] = [];
       let cur = state;
       while (cur !== -1) {
@@ -826,14 +828,18 @@ function routeAutomatically(
   start: Point,
   end: Point,
   startSide: BorderSide = 'right',
-  endSide: BorderSide = 'left'
+  endSide: BorderSide = 'left',
+  obstacleNodes: RouterNode[] = [],
+  preservePorts: boolean = false
 ): Point[] {
+  const alignTol = preservePorts ? 2 : STRAIGHT_ALIGN_TOLERANCE;
+
   // 1. Direct Straight Vertical Check
   const isDirectVertical =
     (startSide === 'bottom' && endSide === 'top' && start.y < end.y) ||
     (startSide === 'top' && endSide === 'bottom' && start.y > end.y);
 
-  if (isDirectVertical && Math.abs(start.x - end.x) <= STRAIGHT_ALIGN_TOLERANCE) {
+  if (isDirectVertical && Math.abs(start.x - end.x) <= alignTol) {
     const alignX = Math.round((start.x + end.x) / 2);
     const col = Math.round(alignX / GRID);
     const rStart = Math.round((start.y + (startSide === 'bottom' ? PORT_STUB : -PORT_STUB)) / GRID);
@@ -857,7 +863,7 @@ function routeAutomatically(
     (startSide === 'right' && endSide === 'left' && start.x < end.x) ||
     (startSide === 'left' && endSide === 'right' && start.x > end.x);
 
-  if (isDirectHorizontal && Math.abs(start.y - end.y) <= STRAIGHT_ALIGN_TOLERANCE) {
+  if (isDirectHorizontal && Math.abs(start.y - end.y) <= alignTol) {
     const alignY = Math.round((start.y + end.y) / 2);
     const row = Math.round(alignY / GRID);
     const cStart = Math.round((start.x + (startSide === 'right' ? PORT_STUB : -PORT_STUB)) / GRID);
@@ -873,6 +879,77 @@ function routeAutomatically(
     }
     if (clear) {
       return [{ x: start.x, y: alignY }, { x: end.x, y: alignY }];
+    }
+  }
+
+  // 2b. Clean center-corridor Z-route for unobstructed forward/backward horizontal flows.
+  // Checks obstacleNodes directly (immune to grid rounding near source/target padding)
+  // and keeps orthogonal stubs centered midway between frames instead of hugging frame borders.
+  const canTryZ =
+    ((startSide === 'right' && endSide === 'left' && start.x + PORT_STUB * 2 < end.x) ||
+      (startSide === 'left' && endSide === 'right' && start.x - PORT_STUB * 2 > end.x));
+  if (canTryZ) {
+    const loX = Math.min(start.x, end.x) + PORT_STUB;
+    const hiX = Math.max(start.x, end.x) - PORT_STUB;
+    const midX = Math.round((start.x + end.x) / 2);
+    const candidates = [midX, midX - 20, midX + 20, midX - 40, midX + 40].filter(
+      (cx) => cx >= loX && cx <= hiX
+    );
+
+    const hitsAnyObstacleH = (y: number, x1: number, x2: number): boolean => {
+      const lo = Math.min(x1, x2);
+      const hi = Math.max(x1, x2);
+      return obstacleNodes.some(
+        (n) =>
+          y >= n.y - NODE_PADDING &&
+          y <= n.y + n.height + NODE_PADDING &&
+          hi >= n.x - NODE_PADDING &&
+          lo <= n.x + n.width + NODE_PADDING
+      );
+    };
+
+    const hitsAnyObstacleV = (x: number, y1: number, y2: number): boolean => {
+      const lo = Math.min(y1, y2);
+      const hi = Math.max(y1, y2);
+      if (
+        obstacleNodes.some(
+          (n) =>
+            x >= n.x - NODE_PADDING &&
+            x <= n.x + n.width + NODE_PADDING &&
+            hi >= n.y - NODE_PADDING &&
+            lo <= n.y + n.height + NODE_PADDING
+        )
+      ) {
+        return true;
+      }
+      const c = Math.round(x / GRID);
+      const rStart = Math.round(lo / GRID);
+      const rEnd = Math.round(hi / GRID);
+      for (let r = rStart; r <= rEnd; r++) {
+        if (r >= 0 && r < grid.rows && c >= 0 && c < grid.cols) {
+          if (grid.occV[r * grid.cols + c] > 0 || grid.occH[r * grid.cols + c] > 0) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+
+    for (const cx of candidates) {
+      if (
+        !hitsAnyObstacleH(start.y, start.x, cx) &&
+        !hitsAnyObstacleV(cx, start.y, end.y) &&
+        !hitsAnyObstacleH(end.y, cx, end.x)
+      ) {
+        const zPts = simplifyPolyline([
+          start,
+          { x: cx, y: start.y },
+          { x: cx, y: end.y },
+          end,
+        ]);
+        registerPolylineOccupancy(grid, zPts);
+        return straightenAlignedPolyline(zPts, alignTol);
+      }
     }
   }
 
@@ -904,6 +981,11 @@ function routeAutomatically(
   grid.blocked[startIdx] = 0;
   grid.blocked[goalIdx] = 0;
 
+  const sideOutDir = (s: BorderSide): number => (s === 'right' ? 0 : s === 'bottom' ? 1 : s === 'left' ? 2 : 3);
+  const sideInDir = (s: BorderSide): number => (s === 'left' ? 0 : s === 'top' ? 1 : s === 'right' ? 2 : 3);
+  const startDir = sideOutDir(startSide);
+  const goalDir = sideInDir(endSide);
+
   const preferredCol = Math.round((startCell.c + goalCell.c) / 2);
   const margin = { c: 30, r: 20 };
   const local: Window = {
@@ -915,8 +997,8 @@ function routeAutomatically(
   const full: Window = { c0: 0, c1: grid.cols - 1, r0: 0, r1: grid.rows - 1 };
 
   const cells =
-    searchCells(grid, startCell, goalCell, preferredCol, local) ||
-    searchCells(grid, startCell, goalCell, preferredCol, full);
+    searchCells(grid, startCell, goalCell, preferredCol, local, startDir, goalDir) ||
+    searchCells(grid, startCell, goalCell, preferredCol, full, startDir, goalDir);
 
   grid.blocked[startIdx] = startWasBlocked;
   grid.blocked[goalIdx] = goalWasBlocked;
@@ -924,7 +1006,69 @@ function routeAutomatically(
   if (cells) {
     registerOccupancy(grid, cells);
     const body = cells.map((cell) => ({ x: cell.c * GRID, y: cell.r * GRID }));
-    return straightenAlignedPolyline(simplifyPolyline([start, ...body, end]));
+    const first = body[0];
+    const last = body[body.length - 1];
+    const startStub =
+      startSide === 'left' || startSide === 'right'
+        ? { x: first.x, y: start.y }
+        : { x: start.x, y: first.y };
+    const endStub =
+      endSide === 'left' || endSide === 'right'
+        ? { x: last.x, y: end.y }
+        : { x: end.x, y: last.y };
+    const stitched = simplifyPolyline([start, startStub, ...body, endStub, end]);
+
+    // Smooth away micro (< GRID) terminal jogs by snapping the last run to exact port Y/X when clear
+    if (stitched.length >= 4) {
+      const n = stitched.length;
+      if ((endSide === 'left' || endSide === 'right') && Math.abs(stitched[n - 2].y - end.y) < GRID) {
+        const refY = stitched[n - 3].y;
+        if (Math.abs(refY - end.y) < GRID) {
+          let firstRunIdx = n - 3;
+          while (firstRunIdx > 0 && Math.abs(stitched[firstRunIdx - 1].y - refY) < 0.01) {
+            firstRunIdx--;
+          }
+          const segX1 = Math.min(stitched[firstRunIdx].x, end.x);
+          const segX2 = Math.max(stitched[firstRunIdx].x, end.x);
+          const clear = !obstacleNodes.some(
+            (obs) =>
+              end.y >= obs.y - NODE_PADDING &&
+              end.y <= obs.y + obs.height + NODE_PADDING &&
+              segX2 >= obs.x - NODE_PADDING &&
+              segX1 <= obs.x + obs.width + NODE_PADDING
+          );
+          if (clear) {
+            for (let k = firstRunIdx; k <= n - 2; k++) {
+              stitched[k] = { x: stitched[k].x, y: end.y };
+            }
+          }
+        }
+      } else if ((endSide === 'top' || endSide === 'bottom') && Math.abs(stitched[n - 2].x - end.x) < GRID) {
+        const refX = stitched[n - 3].x;
+        if (Math.abs(refX - end.x) < GRID) {
+          let firstRunIdx = n - 3;
+          while (firstRunIdx > 0 && Math.abs(stitched[firstRunIdx - 1].x - refX) < 0.01) {
+            firstRunIdx--;
+          }
+          const segY1 = Math.min(stitched[firstRunIdx].y, end.y);
+          const segY2 = Math.max(stitched[firstRunIdx].y, end.y);
+          const clear = !obstacleNodes.some(
+            (obs) =>
+              end.x >= obs.x - NODE_PADDING &&
+              end.x <= obs.x + obs.width + NODE_PADDING &&
+              segY2 >= obs.y - NODE_PADDING &&
+              segY1 <= obs.y + obs.height + NODE_PADDING
+          );
+          if (clear) {
+            for (let k = firstRunIdx; k <= n - 2; k++) {
+              stitched[k] = { x: end.x, y: stitched[k].y };
+            }
+          }
+        }
+      }
+    }
+
+    return straightenAlignedPolyline(simplifyPolyline(stitched), alignTol);
   } else {
     return buildOrthogonalConnector(start, end, startSide, endSide);
   }
@@ -940,11 +1084,24 @@ interface Rect {
 const rectsOverlap = (a: Rect, b: Rect) =>
   a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
+const rectIntersectsOrthSegment = (rect: Rect, a: Point, b: Point, pad = 4): boolean => {
+  const rx1 = rect.x - pad;
+  const rx2 = rect.x + rect.w + pad;
+  const ry1 = rect.y - pad;
+  const ry2 = rect.y + rect.h + pad;
+  const minX = Math.min(a.x, b.x);
+  const maxX = Math.max(a.x, b.x);
+  const minY = Math.min(a.y, b.y);
+  const maxY = Math.max(a.y, b.y);
+  return maxX >= rx1 && minX <= rx2 && maxY >= ry1 && minY <= ry2;
+};
+
 function placeLabel(
   points: Point[],
   labelWidth: number,
   obstacles: Rect[],
-  placed: Rect[]
+  placed: Rect[],
+  foreignSegments: Array<{ a: Point; b: Point }> = []
 ): { x: number; y: number } {
   const halfW = labelWidth / 2;
   const pillRect = (x: number, y: number): Rect => ({ x: x - halfW, y: y - 10, w: labelWidth, h: 20 });
@@ -957,7 +1114,9 @@ function placeLabel(
     const length = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
     if (horizontal && length >= labelWidth + 24) {
       const minX = Math.min(a.x, b.x);
-      [0.5, 0.3, 0.7].forEach((t) => candidates.push({ x: minX + length * t, y: a.y, length }));
+      [0.5, 0.35, 0.65, 0.25, 0.75].forEach((t) =>
+        candidates.push({ x: minX + length * t, y: a.y, length })
+      );
     } else if (!horizontal) {
       candidates.push({ x: a.x, y: (a.y + b.y) / 2, length: length / 2 });
     }
@@ -970,11 +1129,21 @@ function placeLabel(
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   }
 
-  const free = candidates.find((cand) => {
+  const clearAll = candidates.find((cand) => {
+    const rect = pillRect(cand.x, cand.y);
+    return (
+      !obstacles.some((o) => rectsOverlap(rect, o)) &&
+      !placed.some((p) => rectsOverlap(rect, p)) &&
+      !foreignSegments.some((seg) => rectIntersectsOrthSegment(rect, seg.a, seg.b))
+    );
+  });
+  if (clearAll) return clearAll;
+
+  const freeOfBoxes = candidates.find((cand) => {
     const rect = pillRect(cand.x, cand.y);
     return !obstacles.some((o) => rectsOverlap(rect, o)) && !placed.some((p) => rectsOverlap(rect, p));
   });
-  return free || candidates[0];
+  return freeOfBoxes || candidates[0];
 }
 
 /**
@@ -987,11 +1156,104 @@ export function routeEdges(
   bounds: RouterBounds
 ): Map<string, RoutedEdge> {
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
-  const valid = requests.filter(
+  const rawValid = requests.filter(
     (r) => r.fromId !== r.toId && nodeById.has(r.fromId) && nodeById.has(r.toId)
   );
 
+  // Smart border selection:
+  // 1. Cross-lane forward edge targeting a node whose left approach is blocked by an in-row
+  //    neighbor enters via its facing vertical border ('bottom' or 'top') cleanly instead of
+  //    cutting across the corridor between nodes.
+  // 2. Same-row skip edge blocked on the right by a connected neighbor departs via 'bottom'
+  //    if the bottom corridor is clear.
+  const valid = rawValid.map((r) => {
+    if (r.waypoints && r.waypoints.length > 0) return r;
+    const from = nodeById.get(r.fromId)!;
+    const to = nodeById.get(r.toId)!;
+    const inferred = inferDefaultBorderSides(from, to);
+
+    let nextReq = r;
+
+    if (!r.targetAnchor && inferred.sourceSide === 'right' && inferred.targetSide === 'left' && to.x > from.x + from.width) {
+      const fromBelowTo = from.y > to.y + to.height + 15;
+      const fromAboveTo = from.y + from.height + 15 < to.y;
+      if (fromBelowTo || fromAboveTo) {
+        const hasLeftRowBlocker = nodes.some(
+          (n) =>
+            n.id !== from.id &&
+            n.id !== to.id &&
+            n.x >= from.x &&
+            n.x + n.width <= to.x &&
+            n.y < to.y + to.height &&
+            n.y + n.height > to.y
+        );
+        if (hasLeftRowBlocker) {
+          const fromCenterY = from.y + from.height / 2;
+          const minY = fromBelowTo ? to.y + to.height : fromCenterY;
+          const maxY = fromBelowTo ? fromCenterY : to.y;
+          const isVerticalEntryBlocked = nodes.some(
+            (n) =>
+              n.id !== from.id &&
+              n.id !== to.id &&
+              n.x < to.x + to.width + NODE_PADDING &&
+              n.x + n.width > to.x - NODE_PADDING &&
+              n.y < maxY &&
+              n.y + n.height > minY
+          );
+          if (!isVerticalEntryBlocked) {
+            nextReq = {
+              ...nextReq,
+              targetAnchor: { side: fromBelowTo ? ('bottom' as BorderSide) : ('top' as BorderSide), ratio: 0.5 },
+            };
+          }
+        }
+      }
+    }
+
+    if (nextReq.sourceAnchor || inferred.sourceSide !== 'right' || to.x <= from.x + from.width) {
+      return nextReq;
+    }
+
+    const blocker = nodes.find(
+      (n) =>
+        n.id !== from.id &&
+        n.id !== to.id &&
+        n.x > from.x + from.width &&
+        n.x < to.x &&
+        n.y < from.y + from.height &&
+        n.y + n.height > from.y &&
+        rawValid.some(
+          (e) => (e.fromId === from.id && e.toId === n.id) || (e.fromId === n.id && e.toId === from.id)
+        )
+    );
+    if (!blocker) return nextReq;
+
+    const hasNodeBelow = nodes.some(
+      (n) =>
+        n.id !== from.id &&
+        n.id !== to.id &&
+        n.x < from.x + from.width &&
+        n.x + n.width > from.x &&
+        n.y > from.y + from.height
+    );
+    if (!hasNodeBelow) {
+      return { ...nextReq, sourceAnchor: { side: 'bottom' as BorderSide, ratio: 0.5 } };
+    }
+    return nextReq;
+  });
+
   const ports = assignUniversalPorts(valid, nodeById);
+  const sidePortCounts = new Map<string, number>();
+  valid.forEach((r) => {
+    const from = nodeById.get(r.fromId)!;
+    const to = nodeById.get(r.toId)!;
+    const inferred = inferDefaultBorderSides(from, to);
+    const ss: BorderSide = r.sourceAnchor?.side || inferred.sourceSide;
+    const ts: BorderSide = r.targetAnchor?.side || inferred.targetSide;
+    sidePortCounts.set(`${r.fromId}:${ss}`, (sidePortCounts.get(`${r.fromId}:${ss}`) || 0) + 1);
+    sidePortCounts.set(`${r.toId}:${ts}`, (sidePortCounts.get(`${r.toId}:${ts}`) || 0) + 1);
+  });
+
   const grid = buildGrid(nodes, bounds);
   const routes = new Map<string, { points: Point[]; isManual: boolean }>();
 
@@ -1003,7 +1265,10 @@ export function routeEdges(
     const endSide: BorderSide = r.targetAnchor?.side || inferred.targetSide;
     const start = ports.start.get(r.key) || getNodeSidePort(from, startSide, 0, 1);
     const end = ports.end.get(r.key) || getNodeSidePort(to, endSide, 0, 1);
-    return { start, end, startSide, endSide };
+    const hasMultiPort =
+      (sidePortCounts.get(`${r.fromId}:${startSide}`) || 0) > 1 ||
+      (sidePortCounts.get(`${r.toId}:${endSide}`) || 0) > 1;
+    return { start, end, startSide, endSide, hasMultiPort };
   };
 
   // User routes with custom waypoints are laid down first so automatic routes flow around them.
@@ -1021,13 +1286,14 @@ export function routeEdges(
   valid
     .filter((r) => !routes.has(r.key))
     .map((r) => {
-      const { start, end, startSide, endSide } = endpoints(r);
-      return { r, start, end, startSide, endSide, span: Math.abs(end.x - start.x) + Math.abs(end.y - start.y) };
+      const { start, end, startSide, endSide, hasMultiPort } = endpoints(r);
+      return { r, start, end, startSide, endSide, hasMultiPort, span: Math.abs(end.x - start.x) + Math.abs(end.y - start.y) };
     })
     .sort((a, b) => a.span - b.span)
-    .forEach(({ r, start, end, startSide, endSide }) => {
+    .forEach(({ r, start, end, startSide, endSide, hasMultiPort }) => {
       const hasCustomAnchors = Boolean(r.sourceAnchor || r.targetAnchor);
-      const points = routeAutomatically(grid, start, end, startSide, endSide);
+      const obstacles = nodes.filter((n) => n.id !== r.fromId && n.id !== r.toId);
+      const points = routeAutomatically(grid, start, end, startSide, endSide, obstacles, hasMultiPort);
       routes.set(r.key, { points, isManual: hasCustomAnchors });
     });
 
@@ -1038,7 +1304,14 @@ export function routeEdges(
   valid.forEach((r) => {
     const route = routes.get(r.key);
     if (!route) return;
-    const label = r.labelWidth > 0 ? placeLabel(route.points, r.labelWidth, obstacles, placedLabels) : null;
+    const foreignSegments: Array<{ a: Point; b: Point }> = [];
+    routes.forEach((other, otherKey) => {
+      if (otherKey === r.key) return;
+      for (let i = 0; i < other.points.length - 1; i++) {
+        foreignSegments.push({ a: other.points[i], b: other.points[i + 1] });
+      }
+    });
+    const label = r.labelWidth > 0 ? placeLabel(route.points, r.labelWidth, obstacles, placedLabels, foreignSegments) : null;
     const labelPoint = label || route.points[Math.floor(route.points.length / 2)];
     if (label) {
       placedLabels.push({ x: label.x - r.labelWidth / 2, y: label.y - 10, w: r.labelWidth, h: 20 });

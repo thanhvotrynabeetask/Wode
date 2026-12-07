@@ -284,6 +284,73 @@ function checkTextFit(
 }
 
 /**
+ * Rule 6 (advisory): detects edge-to-edge interior crossings and collinear
+ * segment overlaps so topology / routing conflicts surface cleanly.
+ */
+export function detectEdgeConflicts(edges: ValidatorEdge[]): ValidationViolation[] {
+  const violations: ValidationViolation[] = [];
+  const EPS = 0.5;
+  const MIN_OVERLAP_LEN = 8;
+
+  const collinearOverlap = (a: Point, b: Point, c: Point, d: Point): boolean => {
+    const abHoriz = Math.abs(a.y - b.y) <= EPS;
+    const cdHoriz = Math.abs(c.y - d.y) <= EPS;
+    if (abHoriz && cdHoriz && Math.abs(a.y - c.y) <= EPS) {
+      const lo = Math.max(Math.min(a.x, b.x), Math.min(c.x, d.x));
+      const hi = Math.min(Math.max(a.x, b.x), Math.max(c.x, d.x));
+      return hi - lo >= MIN_OVERLAP_LEN;
+    }
+    const abVert = Math.abs(a.x - b.x) <= EPS;
+    const cdVert = Math.abs(c.x - d.x) <= EPS;
+    if (abVert && cdVert && Math.abs(a.x - c.x) <= EPS) {
+      const lo = Math.max(Math.min(a.y, b.y), Math.min(c.y, d.y));
+      const hi = Math.min(Math.max(a.y, b.y), Math.max(c.y, d.y));
+      return hi - lo >= MIN_OVERLAP_LEN;
+    }
+    return false;
+  };
+
+  for (let i = 0; i < edges.length; i++) {
+    const ea = edges[i];
+    if (ea.points.length < 2) continue;
+    for (let j = i + 1; j < edges.length; j++) {
+      const eb = edges[j];
+      if (eb.points.length < 2) continue;
+
+      let conflicted = false;
+      for (let p = 0; p < ea.points.length - 1 && !conflicted; p++) {
+        const a = ea.points[p];
+        const b = ea.points[p + 1];
+        for (let q = 0; q < eb.points.length - 1 && !conflicted; q++) {
+          const c = eb.points[q];
+          const d = eb.points[q + 1];
+          const o1 = orient(a.x, a.y, b.x, b.y, c.x, c.y);
+          const o2 = orient(a.x, a.y, b.x, b.y, d.x, d.y);
+          const o3 = orient(c.x, c.y, d.x, d.y, a.x, a.y);
+          const o4 = orient(c.x, c.y, d.x, d.y, b.x, b.y);
+          if (o1 * o2 < 0 && o3 * o4 < 0) {
+            violations.push({
+              rule: 6,
+              message: `Edge "${ea.id}" crosses edge "${eb.id}".`,
+              ids: [ea.id, eb.id],
+            });
+            conflicted = true;
+          } else if (collinearOverlap(a, b, c, d)) {
+            violations.push({
+              rule: 6,
+              message: `Edge "${ea.id}" overlaps collinearly with edge "${eb.id}".`,
+              ids: [ea.id, eb.id],
+            });
+            conflicted = true;
+          }
+        }
+      }
+    }
+  }
+  return violations;
+}
+
+/**
  * Runs all five checks against a canonical layout model and returns a report.
  * `ok` is true only when there are zero violations.
  */

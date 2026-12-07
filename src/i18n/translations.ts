@@ -24,6 +24,7 @@ export interface Translations {
     openDiagram: string;
     openReplace: string;
     openAppend: string;
+    openNewTabs: string;
     saveProject: string;
     savedToast: string;
     exportMenu: string;
@@ -284,6 +285,30 @@ export interface Translations {
     resetSingleDiagramConfirm: string;
     singleDiagramResetToast: string;
     deleteDiagramMenu: string;
+    splitToTab: string;
+    splitAllToTabs: string;
+    multiOpenTitle: string;
+    multiOpenDesc: string;
+    multiOpenSeparateTabs: string;
+    multiOpenSeparateTabsDesc: string;
+    multiOpenOneNewTab: string;
+    multiOpenOneNewTabDesc: string;
+    multiOpenAppendCurrent: string;
+    multiOpenAppendCurrentDesc: string;
+    dropFilesHint: string;
+    legendTitle: string;
+    legendEdit: string;
+    legendAddCustom: string;
+    legendSync: string;
+    legendShow: string;
+    legendHide: string;
+    legendEmpty: string;
+    legendNewBadge: string;
+    legendLabelPlaceholder: string;
+    legendSwatchSolid: string;
+    legendSwatchDashed: string;
+    legendSwatchDotted: string;
+    legendSwatchDot: string;
   };
   settings: {
     modalTitle: string;
@@ -382,8 +407,9 @@ export const translations: Record<Language, Translations> = {
     header: {
       newDiagram: 'New Diagram',
       openDiagram: 'Open Diagram',
-      openReplace: 'Open File (Replace current)',
-      openAppend: 'Append from File (Add as section)',
+      openReplace: 'Open File (Replace current tab)',
+      openAppend: 'Append to Current Tab (Multi-file)',
+      openNewTabs: 'Open in Separate Tabs (Multi-file)',
       saveProject: 'Save Project',
       savedToast: 'Saved project successfully: {fileName}',
       exportMenu: 'Export',
@@ -644,6 +670,30 @@ export const translations: Record<Language, Translations> = {
       resetSingleDiagramConfirm: 'Are you sure you want to clear "{title}" and reset it to a blank diagram?',
       singleDiagramResetToast: 'Diagram "{title}" reset to blank.',
       deleteDiagramMenu: 'Delete / Clear Diagrams',
+      splitToTab: 'Open in Separate Tab',
+      splitAllToTabs: 'Split All to Tabs',
+      multiOpenTitle: 'Open {count} Diagrams',
+      multiOpenDesc: 'Choose whether to open each diagram in its own tab or combine them into a single tab:',
+      multiOpenSeparateTabs: 'Separate into {count} Tabs',
+      multiOpenSeparateTabsDesc: 'Each diagram opens as an independent workspace tab for focused editing.',
+      multiOpenOneNewTab: 'Combine into 1 New Tab',
+      multiOpenOneNewTabDesc: 'Stack all selected diagrams vertically inside a single new tab.',
+      multiOpenAppendCurrent: 'Append to Current Tab',
+      multiOpenAppendCurrentDesc: 'Stack all selected diagrams below the diagram(s) currently open in this tab.',
+      dropFilesHint: 'Drop Wode diagram files (.json / .html) to open',
+      legendTitle: 'Legend',
+      legendEdit: 'Edit Legend',
+      legendAddCustom: 'Add Custom Legend Item',
+      legendSync: 'Sync from Diagram',
+      legendShow: 'Show Legend',
+      legendHide: 'Hide Legend',
+      legendEmpty: 'No legend items yet. Draw edges/nodes or add custom entries.',
+      legendNewBadge: 'New symbols detected',
+      legendLabelPlaceholder: 'Describe meaning (e.g., Waiting for external API)...',
+      legendSwatchSolid: 'Solid line',
+      legendSwatchDashed: 'Dashed line',
+      legendSwatchDotted: 'Dotted line',
+      legendSwatchDot: 'Badge / Dot',
     },
     settings: {
       modalTitle: 'System Settings',
@@ -741,8 +791,9 @@ export const translations: Record<Language, Translations> = {
     header: {
       newDiagram: 'Tạo Sơ Đồ Mới',
       openDiagram: 'Mở File Sơ Đồ',
-      openReplace: 'Mở File (Thay thế sơ đồ hiện tại)',
-      openAppend: 'Mở Nối Tiếp (Thêm vào như phân đoạn mới)',
+      openReplace: 'Mở 1 File (Thay thế tab hiện tại)',
+      openAppend: 'Mở Nối Tiếp vào Tab Hiện Tại (Nhiều file)',
+      openNewTabs: 'Mở Tách Thành Nhiều Tab Riêng (Nhiều file)',
       saveProject: 'Lưu Dự Án',
       savedToast: 'Đã lưu dự án thành công: {fileName}',
       exportMenu: 'Xuất File',
@@ -1003,6 +1054,30 @@ export const translations: Record<Language, Translations> = {
       resetSingleDiagramConfirm: 'Bạn có chắc muốn làm sạch sơ đồ "{title}" và đưa về sơ đồ trống không?',
       singleDiagramResetToast: 'Đã làm sạch sơ đồ "{title}".',
       deleteDiagramMenu: 'Tùy Chọn Xóa Sơ Đồ',
+      splitToTab: 'Tách thành Tab riêng',
+      splitAllToTabs: 'Tách tất cả thành Tab riêng',
+      multiOpenTitle: 'Mở {count} Sơ Đồ Cùng Lúc',
+      multiOpenDesc: 'Chọn cách mở: tách mỗi sơ đồ thành 1 Tab riêng hoặc gom chung vào 1 Tab để đối chiếu:',
+      multiOpenSeparateTabs: 'Tách thành {count} Tab riêng',
+      multiOpenSeparateTabsDesc: 'Mỗi sơ đồ được mở ở một Tab độc lập trên thanh Tab.',
+      multiOpenOneNewTab: 'Gom tất cả vào 1 Tab mới',
+      multiOpenOneNewTabDesc: 'Tạo 1 Tab mới và xếp chồng toàn bộ sơ đồ từ trên xuống dưới.',
+      multiOpenAppendCurrent: 'Gom thêm vào Tab hiện tại',
+      multiOpenAppendCurrentDesc: 'Nối tiếp toàn bộ sơ đồ ngay bên dưới sơ đồ đang mở ở Tab này.',
+      dropFilesHint: 'Thả file sơ đồ Wode (.json / .html) vào đây để mở',
+      legendTitle: 'Chú giải (Legend)',
+      legendEdit: 'Chỉnh sửa Legend',
+      legendAddCustom: 'Thêm mục thủ công',
+      legendSync: 'Quét lại từ sơ đồ',
+      legendShow: 'Hiện Legend',
+      legendHide: 'Ẩn Legend',
+      legendEmpty: 'Chưa có mục chú giải. Vẽ thêm luồng/node hoặc tự thêm mục bên dưới.',
+      legendNewBadge: 'Có ký hiệu mới',
+      legendLabelPlaceholder: 'Nhập ý nghĩa (vd: Chờ phản hồi bên thứ 3)...',
+      legendSwatchSolid: 'Nét liền',
+      legendSwatchDashed: 'Nét đứt',
+      legendSwatchDotted: 'Nét chấm',
+      legendSwatchDot: 'Chấm màu / Nhãn',
     },
     settings: {
       modalTitle: 'Cài Đặt Hệ Thống',
