@@ -16,6 +16,7 @@ interface NodeTemplateEditorModalProps {
   initialTemplate?: NodeTemplate | null;
   defaultRoleId?: string;
   defaultKind?: NodeKind;
+  isAioMode?: boolean;
 }
 
 const CORNER_SYMBOLS: { id: CornerSymbol; label: string }[] = [
@@ -34,6 +35,7 @@ export const NodeTemplateEditorModal: React.FC<NodeTemplateEditorModalProps> = (
   initialTemplate,
   defaultRoleId,
   defaultKind,
+  isAioMode = false,
 }) => {
   const [title, setTitle] = useState('');
   const [roleId, setRoleId] = useState('');
@@ -57,13 +59,15 @@ export const NodeTemplateEditorModal: React.FC<NodeTemplateEditorModalProps> = (
 
   const selectedRole = roles.find((r) => r.id === roleId);
 
+  const effectiveRoleId = roleId || (isAioMode && nodeKind !== 'standard' ? 'aio_special' : '');
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !roleId) return;
+    if (!title.trim() || !effectiveRoleId) return;
 
     onSave({
       title: title.trim(),
-      role_id: roleId,
+      role_id: effectiveRoleId,
       corner_symbol: cornerSymbol,
       node_kind: nodeKind,
       color: nodeKind !== 'standard' ? NODE_KIND_META[nodeKind].color : selectedRole ? selectedRole.color : '#3B82F6',
@@ -178,22 +182,28 @@ export const NodeTemplateEditorModal: React.FC<NodeTemplateEditorModalProps> = (
         </div>
 
         {/* Role Selection */}
-        <div>
-          <label className="block text-xs font-semibold text-gray-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
-            {nodeKind !== 'standard' ? 'Làn mặc định ban đầu' : 'Thuộc Vai Trò (Swimlane)'}
-          </label>
-          <select
-            value={roleId}
-            onChange={(e) => setRoleId(e.target.value)}
-            className="w-full text-xs bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 border border-gray-300 dark:border-slate-700 rounded-lg px-3 py-2 outline-none focus:border-blue-500"
-          >
-            {roles.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-        </div>
+        {(roles.length > 0 || !isAioMode) && (
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
+              {isAioMode
+                ? 'Nhóm màu phân biệt'
+                : nodeKind !== 'standard'
+                ? 'Làn mặc định ban đầu'
+                : 'Thuộc Vai Trò (Swimlane)'}
+            </label>
+            <select
+              value={roleId}
+              onChange={(e) => setRoleId(e.target.value)}
+              className="w-full text-xs bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 border border-gray-300 dark:border-slate-700 rounded-lg px-3 py-2 outline-none focus:border-blue-500"
+            >
+              {roles.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {/* Corner Symbol (only if standard) */}
         {nodeKind === 'standard' && (
@@ -225,7 +235,7 @@ export const NodeTemplateEditorModal: React.FC<NodeTemplateEditorModalProps> = (
           <Button type="button" variant="ghost" size="sm" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" variant="primary" size="sm" disabled={!title.trim() || !roleId}>
+          <Button type="submit" variant="primary" size="sm" disabled={!title.trim() || !effectiveRoleId}>
             {initialTemplate ? t('common.save') : t('common.add')}
           </Button>
         </div>

@@ -30,6 +30,7 @@ export const RolePalette: React.FC = () => {
 
   const { selection, addToast } = useUIStore();
   const { t } = useTranslation();
+  const isAioMode = (schema.diagram_mode || 'default') === 'aio';
 
   const [search, setSearch] = useState('');
   const [roleModalOpen, setRoleModalOpen] = useState(false);
@@ -200,7 +201,7 @@ export const RolePalette: React.FC = () => {
               setRoleModalOpen(true);
             }}
           >
-            {t('palette.addRole')}
+            {isAioMode ? t('palette.addColorGroup') : t('palette.addRole')}
           </Button>
 
           {schema.roles.length === 0 && (
@@ -215,6 +216,12 @@ export const RolePalette: React.FC = () => {
             </Button>
           )}
         </div>
+
+        {isAioMode && (
+          <div className="px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900/60 text-[11px] text-indigo-700 dark:text-indigo-300 leading-snug">
+            {t('palette.aioModeNotice')}
+          </div>
+        )}
       </div>
 
       {/* Roles & Templates List */}
@@ -297,7 +304,7 @@ export const RolePalette: React.FC = () => {
           ))
         )}
 
-        {schema.roles.length > 0 && (
+        {(schema.roles.length > 0 || isAioMode) && (
           <>
             {renderSpecialGroup('storage')}
             {renderSpecialGroup('mediator')}
@@ -310,13 +317,14 @@ export const RolePalette: React.FC = () => {
         isOpen={roleModalOpen}
         onClose={() => setRoleModalOpen(false)}
         initialRole={editingRole}
+        isAioMode={isAioMode}
         onSave={(name, color) => {
           if (editingRole) {
             updateRole(editingRole.id, { name, color });
-            addToast('success', `Đã cập nhật vai trò ${name}`);
+            addToast('success', `Đã cập nhật ${isAioMode ? 'nhóm màu' : 'vai trò'} ${name}`);
           } else {
             addRole(name, color);
-            addToast('success', `Đã thêm vai trò ${name}`);
+            addToast('success', `Đã thêm ${isAioMode ? 'nhóm màu' : 'vai trò'} ${name}`);
           }
         }}
       />
@@ -328,6 +336,7 @@ export const RolePalette: React.FC = () => {
         initialTemplate={editingTemplate}
         defaultRoleId={targetRoleIdForTemplate}
         defaultKind={targetKindForTemplate}
+        isAioMode={isAioMode}
         onSave={(tpl) => {
           if (editingTemplate) {
             updateNodeTemplate(editingTemplate.base_id, tpl);

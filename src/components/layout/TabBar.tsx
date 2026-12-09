@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useProjectStore } from '../../store/useProjectStore';
 import { useUIStore } from '../../store/useUIStore';
 import { useTranslation } from '../../i18n';
-import { Plus, X, Bot, Layout, Check, FolderPlus } from 'lucide-react';
+import { Plus, X, Bot, Layout, Check, FolderPlus, Layers } from 'lucide-react';
 
 export const TabBar: React.FC = () => {
   const { tabs, activeTabId, switchTab, createTab, closeTab, renameTab } = useProjectStore();
@@ -11,6 +11,19 @@ export const TabBar: React.FC = () => {
 
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
+  const [showNewTabMenu, setShowNewTabMenu] = useState(false);
+  const newTabBtnRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showNewTabMenu) return;
+    const handler = (e: MouseEvent) => {
+      if (newTabBtnRef.current && !newTabBtnRef.current.contains(e.target as Node)) {
+        setShowNewTabMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [showNewTabMenu]);
 
   const handleStartRename = (e: React.MouseEvent, tabId: string, currentTitle: string) => {
     e.stopPropagation();
@@ -44,6 +57,7 @@ export const TabBar: React.FC = () => {
         {tabs.map((tab) => {
           const isActive = tab.id === activeTabId;
           const isAgent = tab.type === 'agent';
+          const isAio = tab.schema?.diagram_mode === 'aio';
 
           return (
             <div
@@ -102,6 +116,13 @@ export const TabBar: React.FC = () => {
                 </span>
               )}
 
+              {/* AIO Mode Badge */}
+              {isAio && (
+                <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 shrink-0">
+                  AIO
+                </span>
+              )}
+
               {/* Unread / Active Agent Pulse Badge */}
               {tab.hasUnreadUpdate && (
                 <span
@@ -130,15 +151,47 @@ export const TabBar: React.FC = () => {
           );
         })}
 
-        {/* New Tab Button */}
-        <button
-          type="button"
-          onClick={() => createTab()}
-          className="flex items-center justify-center w-7 h-7 rounded-md text-gray-500 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-200/70 dark:hover:bg-slate-800 transition-colors shrink-0"
-          title="Tạo Tab mới / New Workspace Tab"
-        >
-          <Plus size={14} />
-        </button>
+        {/* New Tab Button with Mode Picker */}
+        <div ref={newTabBtnRef} className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowNewTabMenu((v) => !v)}
+            className="flex items-center justify-center w-7 h-7 rounded-md text-gray-500 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-200/70 dark:hover:bg-slate-800 transition-colors shrink-0"
+            title="Tạo Tab mới / New Workspace Tab"
+          >
+            <Plus size={14} />
+          </button>
+
+          {showNewTabMenu && (
+            <div
+              className="absolute left-0 top-full mt-1 w-56 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-lg shadow-xl z-50 py-1"
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNewTabMenu(false);
+                  createTab(undefined, 'user', undefined, 'default');
+                }}
+                className="w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-700 flex items-center gap-2"
+              >
+                <Layout size={13} className="text-blue-500 shrink-0" />
+                <span>{t('header.newDefaultTab')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNewTabMenu(false);
+                  createTab(undefined, 'user', undefined, 'aio');
+                }}
+                className="w-full text-left px-3 py-1.5 text-xs text-indigo-600 dark:text-indigo-400 hover:bg-gray-100 dark:hover:bg-slate-700 flex items-center gap-2 font-medium"
+              >
+                <Layers size={13} className="shrink-0" />
+                <span>{t('header.newAioTab')}</span>
+              </button>
+            </div>
+          )}
+        </div>
 
         {/* Open Diagram File(s) Into Tab(s) Button */}
         <button

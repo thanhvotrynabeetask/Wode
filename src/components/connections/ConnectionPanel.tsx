@@ -33,6 +33,7 @@ export const ConnectionPanel: React.FC = () => {
 
   const { addToast } = useUIStore();
   const { t } = useTranslation();
+  const isAioMode = (schema.diagram_mode || 'default') === 'aio';
 
   // Collect all nodes across all frames and standalone nodes in the active diagram
   const allNodes = useMemo(() => {
@@ -176,6 +177,178 @@ export const ConnectionPanel: React.FC = () => {
   const getNodeInfo = (instanceId: string) => {
     return allNodes.find((n) => n.instanceId === instanceId);
   };
+
+  if (isAioMode) {
+    // Dedicated AIO Connection Panel: Strictly sequential left-to-right steps
+    const sequentialPairs = [];
+    for (let i = 0; i < allNodes.length - 1; i++) {
+      const fromNode = allNodes[i];
+      const toNode = allNodes[i + 1];
+      const existing = edges.find(
+        (e) => e.from_instance === fromNode.instanceId && e.to_instance === toNode.instanceId
+      );
+      sequentialPairs.push({
+        index: i,
+        fromNode,
+        toNode,
+        edge: existing || {
+          from_instance: fromNode.instanceId,
+          to_instance: toNode.instanceId,
+          message_label: '',
+          flow_type: 'solid' as FlowType,
+          color: undefined,
+        },
+      });
+    }
+
+    return (
+      <div className="flex flex-col h-full bg-gray-50/50 dark:bg-slate-900 select-none">
+        <div className="p-3 bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-800 shrink-0">
+          <h3 className="text-xs font-bold text-gray-800 dark:text-slate-100 uppercase tracking-wider flex items-center gap-1.5">
+            <Network size={14} className="text-indigo-600 dark:text-indigo-400" />
+            {t('sidebar.connectionsTab') || 'Đường nối'} • AIO
+          </h3>
+          <p className="text-[10px] text-gray-400 dark:text-slate-500 mt-0.5">
+            {sequentialPairs.length} đoạn nối tuần tự (trái ➔ phải)
+          </p>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+          <div className="px-2.5 py-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900/60 text-[11px] text-indigo-700 dark:text-indigo-300 leading-snug">
+            Chế độ AIO tự động nối các bước theo <strong>1 đường thẳng tuần tự từ trái sang phải</strong>. Bạn có thể tùy chỉnh nhãn, kiểu nét và màu sắc cho từng đoạn nối bên dưới.
+          </div>
+
+          {sequentialPairs.length === 0 ? (
+            <div className="p-6 text-center text-gray-400 bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 rounded-xl">
+              <Network size={20} className="mx-auto mb-2 text-indigo-500" />
+              <p className="text-xs font-semibold text-gray-700 dark:text-slate-200">
+                Cần ít nhất 2 nhiệm vụ để hiển thị đường nối tuần tự
+              </p>
+            </div>
+          ) : (
+            sequentialPairs.map(({ index, fromNode, toNode, edge }) => {
+              const isEditing = editingIndex === index;
+              return (
+                <div
+                  key={`${fromNode.instanceId}_${toNode.instanceId}`}
+                  className="bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 rounded-xl p-2.5 shadow-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-800 dark:text-slate-100 flex-wrap">
+                        <span className="flex items-center gap-1 truncate max-w-[42%]" title={fromNode.title}>
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: fromNode.roleColor }}
+                          />
+                          <span className="truncate">{fromNode.title}</span>
+                        </span>
+                        <ArrowRight size={12} className="text-indigo-500 shrink-0" />
+                        <span className="flex items-center gap-1 truncate max-w-[42%]" title={toNode.title}>
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: toNode.roleColor }}
+                          />
+                          <span className="truncate">{toNode.title}</span>
+                        </span>
+                      </div>
+
+                      {edge.message_label && (
+                        <div className="mt-1.5">
+                          <span
+                            className="text-[10px] font-medium px-2 py-0.5 rounded-full border inline-block max-w-[200px] truncate"
+                            style={{
+                              backgroundColor: `${edge.color || '#64748B'}15`,
+                              borderColor: edge.color || '#64748B',
+                              color: edge.color || '#64748B',
+                            }}
+                          >
+                            {edge.message_label}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setEditingIndex(isEditing ? null : index)}
+                      title="Chỉnh sửa đoạn nối"
+                      className={`p-1 rounded shrink-0 ${
+                        isEditing ? 'text-indigo-600 bg-indigo-50 dark:bg-indigo-950/60' : 'text-gray-400 hover:text-gray-600'
+                      }`}
+                    >
+                      <Sliders size={12} />
+                    </button>
+                  </div>
+
+                  {isEditing && (
+                    <div className="mt-2.5 pt-2 border-t border-gray-100 dark:border-slate-800 space-y-2 text-xs">
+                      <div>
+                        <label className="block text-[10px] font-semibold text-gray-500 mb-0.5">
+                          Nhãn thông điệp:
+                        </label>
+                        <input
+                          type="text"
+                          value={edge.message_label || ''}
+                          onChange={(e) =>
+                            updateEdgeConfig(fromNode.instanceId, toNode.instanceId, {
+                              message_label: e.target.value,
+                            })
+                          }
+                          className="w-full text-xs bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded px-2 py-1 outline-none"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-semibold text-gray-500 mb-0.5">
+                            Kiểu nét:
+                          </label>
+                          <select
+                            value={edge.flow_type || 'solid'}
+                            onChange={(e) =>
+                              updateEdgeConfig(fromNode.instanceId, toNode.instanceId, {
+                                flow_type: e.target.value as FlowType,
+                              })
+                            }
+                            className="w-full text-xs bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded px-1.5 py-1 outline-none"
+                          >
+                            <option value="solid">Nét liền</option>
+                            <option value="dashed">Nét đứt</option>
+                            <option value="dotted">Nét chấm</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-gray-500 mb-0.5">
+                            Màu sắc:
+                          </label>
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="color"
+                              value={edge.color || '#64748B'}
+                              onChange={(e) =>
+                                updateEdgeConfig(fromNode.instanceId, toNode.instanceId, {
+                                  color: e.target.value,
+                                })
+                              }
+                              className="w-6 h-6 rounded cursor-pointer bg-transparent border border-gray-200"
+                            />
+                            <span className="font-mono text-[10px] text-gray-400">
+                              {edge.color || '#64748B'}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col h-full bg-gray-50/50 dark:bg-slate-900 select-none">

@@ -500,6 +500,10 @@ export class ExportService {
     const modeBadge = isDark
       ? '<span class="badge">Dark Mode + Glow</span>'
       : '<span class="badge">Light Mode</span>';
+    const aioBadge =
+      schema.diagram_mode === 'aio'
+        ? '<span class="badge">AIO Mode (1 Lane)</span>'
+        : '';
 
     const exportWidth = capturedCanvas ? capturedCanvas.width : layout!.canvasWidth;
     const exportHeight = capturedCanvas ? capturedCanvas.height : layout!.canvasHeight;
@@ -978,6 +982,7 @@ export class ExportService {
   <header>
     <div style="display: flex; align-items: center;">
       <span class="title">${this.escapeXml(projectName)}</span>
+      ${aioBadge}
       ${modeBadge}
     </div>
     <div class="header-actions">

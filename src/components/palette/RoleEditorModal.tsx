@@ -10,6 +10,7 @@ interface RoleEditorModalProps {
   onClose: () => void;
   onSave: (name: string, color: string) => void;
   initialRole?: Role | null;
+  isAioMode?: boolean;
 }
 
 export const RoleEditorModal: React.FC<RoleEditorModalProps> = ({
@@ -17,6 +18,7 @@ export const RoleEditorModal: React.FC<RoleEditorModalProps> = ({
   onClose,
   onSave,
   initialRole,
+  isAioMode = false,
 }) => {
   const [name, setName] = useState('');
   const [color, setColor] = useState(DEFAULT_ROLE_COLORS[0]);
@@ -43,13 +45,21 @@ export const RoleEditorModal: React.FC<RoleEditorModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={initialRole ? t('palette.editRole') : t('palette.addRole')}
+      title={
+        initialRole
+          ? isAioMode
+            ? t('palette.editColorGroup')
+            : t('palette.editRole')
+          : isAioMode
+          ? t('palette.addColorGroup')
+          : t('palette.addRole')
+      }
       size="sm"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label className="block text-xs font-semibold text-gray-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
-            {t('palette.roleModalNameLabel')}
+            {isAioMode ? t('palette.colorGroupNameLabel') : t('palette.roleModalNameLabel')}
           </label>
           <input
             type="text"

@@ -69,6 +69,13 @@ export class DiagramManager {
     return this.activeFilePath;
   }
 
+  public static setActiveState(schema: ProjectSchema, filePath?: string | null): void {
+    this.activeSchema = schema;
+    if (filePath !== undefined) {
+      this.activeFilePath = filePath;
+    }
+  }
+
   /**
    * Create a full workflow diagram from high-level specs
    */
@@ -743,14 +750,24 @@ ${htmlPath ? `- File HTML Viewer (Offline): ${htmlPath}` : ''}${auditSection}`;
       if (!Array.isArray(obj.roles) || obj.roles.length === 0) {
         warnings.push('Chưa có Swimlane/Role nào được định nghĩa.');
       }
-      if (!Array.isArray(obj.frames) || obj.frames.length === 0) {
+      if (!Array.isArray(obj.frames) || (obj.frames.length === 0 && obj.diagram_mode !== 'aio')) {
         return { isValid: false, error: 'Sơ đồ phải có ít nhất 1 Frame.' };
       }
 
       // Check node references in edges
       const allInstanceIds = new Set<string>();
+      (obj.nodes || []).forEach((n: NodeInstance) => allInstanceIds.add(n.instance_id));
       (obj.frames || []).forEach((f: Frame) => {
         (f.nodes || []).forEach((n: NodeInstance) => allInstanceIds.add(n.instance_id));
+      });
+
+      (obj.edges_config || []).forEach((e: EdgeConfig) => {
+        if (!allInstanceIds.has(e.from_instance)) {
+          warnings.push(`Dây nối tham chiếu đến node nguồn không tồn tại: ${e.from_instance}`);
+        }
+        if (!allInstanceIds.has(e.to_instance)) {
+          warnings.push(`Dây nối tham chiếu đến node đích không tồn tại: ${e.to_instance}`);
+        }
       });
 
       (obj.frames || []).forEach((f: Frame) => {
@@ -764,8 +781,10 @@ ${htmlPath ? `- File HTML Viewer (Offline): ${htmlPath}` : ''}${auditSection}`;
         });
       });
 
-      const audit = DiagramEngine.auditSchema(obj as ProjectSchema);
-      warnings.push(...audit.warnings);
+      if (obj.diagram_mode !== 'aio') {
+        const audit = DiagramEngine.auditSchema(obj as ProjectSchema);
+        warnings.push(...audit.warnings);
+      }
 
       return {
         isValid: true,

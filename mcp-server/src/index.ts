@@ -6,6 +6,8 @@ import { z } from 'zod';
 import path from 'path';
 import { DiagramManager } from './diagramManager.js';
 import { DiagramEngine } from './engine.js';
+import { AIODiagramManager } from './aioManager.js';
+import { AIODiagramEngine } from './aioEngine.js';
 import { LiveSyncServer } from './liveSync.js';
 import { DEFAULT_ROLE_COLORS, DEFAULT_WS_PORT } from './constants.js';
 
@@ -362,7 +364,10 @@ server.tool(
   async ({ jsonFilePath, htmlFilePath, darkMode }) => {
     try {
       const { schema } = await DiagramManager.loadDiagram(jsonFilePath);
-      const htmlContent = DiagramEngine.generateHtml(schema, { darkMode });
+      const htmlContent =
+        schema.diagram_mode === 'aio'
+          ? AIODiagramEngine.generateHtml(schema, { darkMode })
+          : DiagramEngine.generateHtml(schema, { darkMode });
       const targetPath = htmlFilePath || (jsonFilePath ? jsonFilePath.replace(/\.json$/i, '') + '.html' : `${schema.metadata.project_name || 'diagram'}.html`);
       const fs = await import('fs/promises');
       await fs.writeFile(targetPath, htmlContent, 'utf8');
@@ -422,7 +427,90 @@ server.tool(
 );
 
 // ---------------------------------------------------------------------------
-// RESOURCE: Schema Reference
+// TOOL 12: wode_create_aio_diagram (Dedicated AIO Mode - 1 Lane, Sequential L->R)
+// ---------------------------------------------------------------------------
+server.tool(
+  'wode_create_aio_diagram',
+  'Tạo sơ đồ quy trình chế độ AIO (All-In-One): Duy nhất 1 làn chứa mọi loại node, các node phân nhóm bằng màu sắc, hỗ trợ Frame tùy chọn, và đường đi chỉ có 1 đường thẳng tuần tự từ trái sang phải. Dùng tool này khi người dùng chỉ định vẽ sơ đồ AIO (thay vì sơ đồ Default đa làn).',
+  {
+    projectName: z.string().describe('Tên sơ đồ quy trình AIO (ví dụ: "Pipeline Xử Lý Đơn Hàng AIO")'),
+    laneTitle: z.string().optional().default('All In One').describe('Tên hiển thị cho 1 làn duy nhất (mặc định: "All In One")'),
+    filePath: z.string().optional().describe('Đường dẫn lưu file JSON (mặc định: ./<projectName>.json)'),
+    exportHtml: z.boolean().optional().default(true).describe('Có xuất kèm file .html xem offline ngay trong trình duyệt không (mặc định: true)'),
+    darkMode: z.boolean().optional().default(true).describe('Sử dụng giao diện Dark Mode phát sáng (mặc định: true)'),
+    groups: z
+      .array(
+        z.object({
+          name: z.string().describe('Tên nhóm màu phân biệt (ví dụ: "Khách hàng", "Backend", "AI Agent")'),
+          color: z.string().optional().describe('Mã màu Hex cho nhóm (ví dụ: "#3B82F6", "#10B981", "#8B5CF6")'),
+          id: z.string().optional().describe('ID nhóm tùy chọn'),
+        })
+      )
+      .optional()
+      .describe('Danh sách các nhóm màu để phân biệt node trong cùng 1 làn duy nhất'),
+    frames: z
+      .array(
+        z.object({
+          title: z.string().describe('Tiêu đề phân đoạn / giai đoạn (tùy chọn)'),
+          id: z.string().optional(),
+          order: z.number().optional(),
+        })
+      )
+      .optional()
+      .describe('Danh sách các phân đoạn (Frames) tuần tự trái -> phải (tùy chọn)'),
+    nodes: z
+      .array(
+        z.object({
+          frame: z.string().optional().describe('Tiêu đề hoặc ID của Frame chứa node này (nếu có dùng Frame)'),
+          group: z.string().optional().describe('Tên hoặc ID của nhóm màu để tô màu phân biệt cho node'),
+          title: z.string().describe('Tiêu đề ngắn gọn của bước xử lý'),
+          customLabel: z.string().optional().describe('Mô tả chi tiết nội dung bước này'),
+          cornerSymbol: z.enum(['user-action', 'bot', 'check', 'timer', 'none']).optional().default('user-action'),
+          nodeKind: z.enum(['standard', 'storage', 'mediator']).optional().default('standard'),
+          listings: z
+            .array(
+              z.object({
+                id: z.string().default(() => `item_${Date.now()}`),
+                type: z.enum(['skill', 'ai_model', 'ai_agent', 'connector', 'tool', 'custom']),
+                name: z.string(),
+                description: z.string().optional(),
+              })
+            )
+            .optional(),
+        })
+      )
+      .describe('Danh sách các node theo đúng thứ tự tuần tự từ trái sang phải'),
+    edges: z
+      .array(
+        z.object({
+          from: z.string().describe('Tiêu đề hoặc ID node nguồn (bước trước)'),
+          to: z.string().describe('Tiêu đề hoặc ID node đích (bước kế tiếp)'),
+          label: z.string().optional().describe('Nhãn thông điệp trên đoạn nối'),
+          flowType: z.enum(['solid', 'dashed', 'dotted']).optional().default('solid'),
+          color: z.string().optional().describe('Màu sắc riêng cho đoạn nối (mã hex)'),
+        })
+      )
+      .optional()
+      .describe('Tùy chọn gắn nhãn/màu/kiểu nét cho các đoạn nối tuần tự trái -> phải'),
+    horizontalSpacing: z.number().optional().default(40).describe('Khoảng cách ngang giữa các node (pixel, mặc định: 40)'),
+  },
+  async (args) => {
+    try {
+      const result = await AIODiagramManager.createAioDiagram(args as any);
+      return {
+        content: [{ type: 'text', text: result.summary }],
+      };
+    } catch (err: any) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: `Lỗi khi tạo sơ đồ AIO: ${err.message}` }],
+      };
+    }
+  }
+);
+
+// ---------------------------------------------------------------------------
+// RESOURCE: Schema Reference (Default & AIO)
 // ---------------------------------------------------------------------------
 server.resource(
   'schema-reference',
@@ -449,6 +537,34 @@ server.resource(
 - **Quy tắc Exit Node Rightmost**: Khi Frame có >= 2 cột, node nối sang Frame tiếp theo BẮT BUỘC đặt ở cột lớn nhất bên phải (ví dụ \`Cổng duyệt\` ở \`col 1\`, không đặt \`Cổng duyệt\` ở \`col 0\` rồi để \`Chặn YMYL\` ở \`col 1\` nối ngược về \`col 0\`).
 - **Spacing**: Để trống \`horizontalSpacing\` để Wode tự tối ưu (110px cho frame nhiều cột, 80px cho luồng 2 chiều).
 - **Tự kiểm tra**: Nếu \`wode_create_diagram\` trả về cảnh báo \`⚠️\`, hãy sửa lại \`column\` / thứ tự node rồi gọi lại trước khi kết thúc.
+`,
+      },
+    ],
+  })
+);
+
+// ---------------------------------------------------------------------------
+// RESOURCE: AIO Schema Reference
+// ---------------------------------------------------------------------------
+server.resource(
+  'aio-reference',
+  'wode://aio-reference',
+  async () => ({
+    contents: [
+      {
+        uri: 'wode://aio-reference',
+        mimeType: 'text/markdown',
+        text: `# Hướng Dẫn Cấu Trúc Sơ Đồ Wode — Chế Độ AIO (All-In-One)
+
+## 1. Đặc Điểm Cốt Lõi:
+- **Duy nhất 1 làn (Single Unified Lane)**: Toàn bộ sơ đồ chỉ có 1 làn (\`All In One\`), chứa tất cả mọi loại node (\`standard\`, \`storage\`, \`mediator\`).
+- **Phân nhóm bằng màu sắc (Groups)**: Các nhóm màu (\`groups\`) chỉ dùng để tô màu phân biệt giữa các node, KHÔNG tách thành nhiều làn bơi.
+- **Frame tùy chọn**: Có thể đặt Frame bao bọc các giai đoạn từ trái sang phải.
+- **1 đường thẳng tuần tự từ trái sang phải**: Các node xếp nối tiếp nhau trên 1 trục ngang duy nhất; đường nối đi thẳng tuần tự \`Node[0] → Node[1] → Node[2] → ...\`.
+
+## 2. Tool sử dụng:
+- Dùng \`wode_create_aio_diagram\` (thay vì \`wode_create_diagram\` của chế độ Default).
+- Tham khảo chi tiết tại file \`mcp-server/instructions-aio.md\`.
 `,
       },
     ],

@@ -15,6 +15,7 @@ interface EdgeEditorModalProps {
   toNode?: LayoutNode | null;
   fromNodeTitle?: string;
   toNodeTitle?: string;
+  isAioMode?: boolean;
   onSave: (updates: {
     message_label: string;
     flow_type: FlowType;
@@ -61,6 +62,7 @@ export const EdgeEditorModal: React.FC<EdgeEditorModalProps> = ({
   toNode,
   fromNodeTitle = 'Node nguồn',
   toNodeTitle = 'Node đích',
+  isAioMode = false,
   onSave,
   onDelete,
   onEditRoute,
@@ -131,8 +133,9 @@ export const EdgeEditorModal: React.FC<EdgeEditorModalProps> = ({
           />
         </div>
 
-        {/* Border Touch Points (Vị trí 2 đầu tiếp xúc viền) */}
-        <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/80 rounded-xl p-3 space-y-3">
+        {/* Border Touch Points (hidden in AIO mode where path is strictly sequential straight left-to-right) */}
+        {!isAioMode && (
+          <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/80 rounded-xl p-3 space-y-3">
           <div className="flex items-center justify-between">
             <label className="text-xs font-semibold text-gray-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
               <Crosshair size={14} className="text-blue-600 dark:text-blue-400" />
@@ -228,6 +231,7 @@ export const EdgeEditorModal: React.FC<EdgeEditorModalProps> = ({
             * Mỗi Node có 4 cạnh (ở giữa). Nếu có nhiều luồng cùng nối vào 1 cạnh, hệ thống sẽ tự động xếp đều nằm giữa để tránh đè lấn.
           </p>
         </div>
+        )}
 
         {/* Flow Stroke Style */}
         <div>
@@ -306,8 +310,8 @@ export const EdgeEditorModal: React.FC<EdgeEditorModalProps> = ({
           </div>
         </div>
 
-        {/* Manual routing button */}
-        {onEditRoute && (
+        {/* Manual routing button (Default mode only) */}
+        {!isAioMode && onEditRoute && (
           <div>
             <label className="block text-xs font-semibold text-gray-700 dark:text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
               <Route size={13} className="text-gray-500 dark:text-slate-400" />
@@ -360,7 +364,7 @@ export const EdgeEditorModal: React.FC<EdgeEditorModalProps> = ({
 
         {/* Footer Actions */}
         <div className="flex items-center justify-between pt-3 border-t border-gray-100 dark:border-slate-800">
-          {onDelete ? (
+          {!isAioMode && onDelete ? (
             <button
               type="button"
               onClick={() => {

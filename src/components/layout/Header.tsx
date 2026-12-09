@@ -13,6 +13,7 @@ import { FileSystemService } from '../../services/FileSystemService';
 import { ExportService, ExportOptions } from '../../services/ExportService';
 import { ImportService } from '../../services/ImportService';
 import { APP_NAME } from '../../utils/constants';
+import { DiagramMode } from '../../types/schema';
 import { useTranslation } from '../../i18n';
 
 type PendingAction = 'new' | 'exit' | 'open';
@@ -40,6 +41,7 @@ export const Header: React.FC = () => {
   const [isExporting, setIsExporting] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [showOpenMenu, setShowOpenMenu] = useState(false);
+  const [showNewMenu, setShowNewMenu] = useState(false);
   const [showMCPModal, setShowMCPModal] = useState(false);
   const [multiOpenItems, setMultiOpenItems] = useState<ParsedDiagramItem[] | null>(null);
   const openModeRef = useRef<OpenFileMode>('replace');
@@ -52,10 +54,12 @@ export const Header: React.FC = () => {
 
   // Dialog states for exit / reset flow
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  const [pendingNewMode, setPendingNewMode] = useState<DiagramMode>('default');
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [showCleanExitConfirm, setShowCleanExitConfirm] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const newButtonRef = useRef<HTMLDivElement>(null);
   const openButtonRef = useRef<HTMLDivElement>(null);
   const exportButtonRef = useRef<HTMLDivElement>(null);
 
@@ -196,13 +200,15 @@ export const Header: React.FC = () => {
     await processSelectedFiles(files, currentMode);
   };
 
-  const handleNewProjectClick = () => {
+  const handleNewProjectClick = (mode: DiagramMode = 'default') => {
+    setShowNewMenu(false);
     if (isDirty) {
+      setPendingNewMode(mode);
       setPendingAction('new');
     } else {
-      newProject();
-      setNameInput('Untitled Project');
-      addToast('info', 'Đã tạo dự án mới');
+      newProject(mode);
+      setNameInput(mode === 'aio' ? 'Untitled AIO Project' : 'Untitled Project');
+      addToast('info', mode === 'aio' ? t('header.newAioToast') : 'Đã tạo dự án mới');
     }
   };
 
@@ -227,9 +233,9 @@ export const Header: React.FC = () => {
     setPendingFile(null);
 
     if (action === 'new') {
-      newProject();
-      setNameInput('Untitled Project');
-      addToast('info', 'Đã tạo sơ đồ mới.');
+      newProject(pendingNewMode);
+      setNameInput(pendingNewMode === 'aio' ? 'Untitled AIO Project' : 'Untitled Project');
+      addToast('info', pendingNewMode === 'aio' ? t('header.newAioToast') : 'Đã tạo sơ đồ mới.');
     } else if (action === 'exit') {
       newProject();
       setNameInput('Untitled Project');
@@ -241,7 +247,7 @@ export const Header: React.FC = () => {
 
   // Close dropdown menus when clicking outside
   useEffect(() => {
-    if (!showExportMenu && !showOpenMenu) return;
+    if (!showExportMenu && !showOpenMenu && !showNewMenu) return;
     const handler = (e: MouseEvent) => {
       if (exportButtonRef.current && !exportButtonRef.current.contains(e.target as Node)) {
         setShowExportMenu(false);
@@ -249,10 +255,13 @@ export const Header: React.FC = () => {
       if (openButtonRef.current && !openButtonRef.current.contains(e.target as Node)) {
         setShowOpenMenu(false);
       }
+      if (newButtonRef.current && !newButtonRef.current.contains(e.target as Node)) {
+        setShowNewMenu(false);
+      }
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
-  }, [showExportMenu, showOpenMenu]);
+  }, [showExportMenu, showOpenMenu, showNewMenu]);
 
   // Support triggering file open or drop from other components (e.g. TabBar, AppShell, CanvasSubToolbar)
   useEffect(() => {
@@ -327,6 +336,11 @@ export const Header: React.FC = () => {
             title="Click để đổi tên sơ đồ"
           >
             {schema.metadata.project_name}
+            {schema.diagram_mode === 'aio' && (
+              <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                AIO
+              </span>
+            )}
             {isDirty && (
               <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" title="Chưa lưu thay đổi" />
             )}
@@ -335,16 +349,54 @@ export const Header: React.FC = () => {
 
         <div className="flex-1" />
 
-        {/* Action Buttons */}
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={<FilePlus size={15} />}
-          onClick={handleNewProjectClick}
-          title={t('header.newDiagram')}
-        >
-          {t('common.add')}
-        </Button>
+        {/* Action Buttons - New Diagram Dropdown (Default vs AIO) */}
+        <div ref={newButtonRef} className="relative">
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={<FilePlus size={15} />}
+            onClick={() => setShowNewMenu((v) => !v)}
+            title={t('header.newDiagram')}
+          >
+            {t('common.add')}
+            <ChevronDown size={12} className="ml-0.5" />
+          </Button>
+
+          {showNewMenu && (
+            <div
+              className="absolute left-0 top-full mt-1 w-72 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-lg shadow-xl z-50 py-1"
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              <button
+                className="w-full text-left px-3 py-2 text-xs text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-700 flex flex-col gap-0.5"
+                onClick={() => handleNewProjectClick('default')}
+              >
+                <span className="font-semibold flex items-center gap-1.5 text-gray-800 dark:text-slate-100">
+                  <FilePlus size={14} className="text-blue-500" />
+                  {t('header.newDefaultMode')}
+                </span>
+                <span className="text-[10px] text-gray-500 dark:text-slate-400 pl-5">
+                  {t('header.newDefaultModeDesc')}
+                </span>
+              </button>
+
+              <div className="border-t border-gray-100 dark:border-slate-700 my-1" />
+
+              <button
+                className="w-full text-left px-3 py-2 text-xs text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-700 flex flex-col gap-0.5"
+                onClick={() => handleNewProjectClick('aio')}
+              >
+                <span className="font-semibold flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400">
+                  <Layers size={14} />
+                  {t('header.newAioMode')}
+                </span>
+                <span className="text-[10px] text-gray-500 dark:text-slate-400 pl-5">
+                  {t('header.newAioModeDesc')}
+                </span>
+              </button>
+            </div>
+          )}
+        </div>
 
         {/* Open Dropdown */}
         <div ref={openButtonRef} className="relative">

@@ -225,8 +225,18 @@ export const SwimlaneRenderer: React.FC<SwimlaneRendererProps> = ({
             {/* Tooltip title for full name on hover */}
             <title>{roleName}</title>
 
-            {/* Reorder Swimlane Up / Down buttons */}
-            {onMoveRole && (
+            {/* AIO Unified Lane Badge */}
+            {lane.isSingleAioLane && (
+              <g transform={`translate(${CARD_TEXT_LEFT}, ${lane.y + CARD_TOP + CARD_HEIGHT - 22})`} className="pointer-events-none">
+                <rect x={0} y={0} width={78} height={15} rx={7.5} fill="#6366F1" fillOpacity={isDark ? 0.28 : 0.12} />
+                <text x={39} y={10.5} textAnchor="middle" fontSize={8.5} fontWeight={700} fill={isDark ? '#A5B4FC' : '#4F46E5'}>
+                  AIO • 1 LANE
+                </text>
+              </g>
+            )}
+
+            {/* Reorder Swimlane Up / Down buttons (hidden for single AIO lane) */}
+            {onMoveRole && !lane.isSingleAioLane && (
               <g data-export-ignore="true" className="cursor-pointer">
                 {/* Move Up Button */}
                 <g

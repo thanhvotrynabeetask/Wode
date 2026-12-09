@@ -4,6 +4,7 @@ export type CornerSymbol = 'user-action' | 'bot' | 'check' | 'timer' | 'none';
 export type FlowType = 'solid' | 'dashed' | 'dotted';
 export type NodeKind = 'standard' | 'storage' | 'mediator';
 export type BorderSide = 'top' | 'right' | 'bottom' | 'left';
+export type DiagramMode = 'default' | 'aio';
 
 export interface NodeBorderAnchor {
   side: BorderSide;
@@ -112,9 +113,14 @@ export interface DiagramSection {
   id: string;
   title: string;
   order: number;
+  diagram_mode?: DiagramMode;
+  aio_lane_title?: string;
+  aio_lane_height?: number;
   roles?: Role[];
   node_palette?: NodeTemplate[];
   frames: Frame[];
+  nodes?: NodeInstance[];
+  edges_config?: EdgeConfig[];
   edge_routes?: Record<string, EdgeRoute>;
   legend?: LegendConfig;
 }
@@ -123,9 +129,14 @@ export interface ProjectSchema {
   version: string;
   metadata: ProjectMetadata;
   settings: ProjectSettings;
+  diagram_mode?: DiagramMode;
+  aio_lane_title?: string;
+  aio_lane_height?: number;
   roles: Role[];
   node_palette: NodeTemplate[];
   frames: Frame[];
+  nodes?: NodeInstance[];
+  edges_config?: EdgeConfig[];
   edge_routes?: Record<string, EdgeRoute>;
   legend?: LegendConfig;
   diagrams?: DiagramSection[];

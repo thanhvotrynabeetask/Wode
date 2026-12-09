@@ -23,6 +23,7 @@ interface FrameCardProps {
   nodeTemplates: NodeTemplate[];
   roles: Role[];
   selectedInstanceId: string | null;
+  isAioMode?: boolean;
   onSelectFrame: () => void;
   onSelectInstance: (id: string) => void;
   onUpdateTitle: (title: string) => void;
@@ -45,6 +46,7 @@ export const FrameCard: React.FC<FrameCardProps> = ({
   nodeTemplates,
   roles,
   selectedInstanceId,
+  isAioMode = false,
   onSelectFrame,
   onSelectInstance,
   onUpdateTitle,
@@ -246,8 +248,8 @@ export const FrameCard: React.FC<FrameCardProps> = ({
             </button>
           </div>
 
-          {/* Macro-flow Branching Target */}
-          {otherFrames.length > 0 && (
+          {/* Macro-flow Branching Target (hidden in AIO mode where flow is strictly linear left-to-right) */}
+          {!isAioMode && otherFrames.length > 0 && (
             <div className="pt-2 border-t border-gray-100 dark:border-slate-800 flex items-center justify-between text-xs">
               <span className="text-[11px] text-gray-500 dark:text-slate-400 flex items-center gap-1">
                 <GitBranch size={12} className="text-amber-500" />

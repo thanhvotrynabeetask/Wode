@@ -270,6 +270,11 @@ export const CanvasSubToolbar: React.FC<CanvasSubToolbarProps> = ({
           >
             <Layers size={13} className="text-blue-600 dark:text-blue-400" />
             <span className="font-semibold max-w-[130px] truncate">{activeDiagram?.title || 'Diagram 1'}</span>
+            {(activeDiagram as any)?.diagram_mode === 'aio' && (
+              <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300">
+                AIO
+              </span>
+            )}
             <span className="text-[10px] font-mono text-gray-400">
               (#{activeDiagram?.order || 1}/{diagrams.length})
             </span>
@@ -302,27 +307,39 @@ export const CanvasSubToolbar: React.FC<CanvasSubToolbarProps> = ({
                   </button>
                 </div>
 
-                {/* 2 Buttons: New Blank vs Duplicate */}
-                <div className="grid grid-cols-2 gap-2">
+                {/* Buttons: New Blank (Default), New AIO, Duplicate */}
+                <div className="grid grid-cols-3 gap-1.5">
                   <button
                     onClick={() => {
-                      addDiagram();
+                      addDiagram(undefined, 'default');
                       addToast('success', t('canvas.createdNewBlankDiagram'));
                     }}
-                    className="flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all shadow-xs"
+                    className="flex items-center justify-center gap-1 bg-blue-600 hover:bg-blue-700 text-white px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-all shadow-xs"
                     title={t('canvas.newBlankDiagram')}
                   >
-                    <Plus size={13} />
-                    <span>+ {t('canvas.newBlankDiagram')}</span>
+                    <Plus size={12} />
+                    <span>{t('canvas.newDefaultShort')}</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      addDiagram(undefined, 'aio');
+                      addToast('success', t('canvas.createdNewAioDiagram'));
+                    }}
+                    className="flex items-center justify-center gap-1 bg-violet-600 hover:bg-violet-700 text-white px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-all shadow-xs"
+                    title={t('canvas.newAioDiagram')}
+                  >
+                    <Plus size={12} />
+                    <span>{t('canvas.newAioShort')}</span>
                   </button>
 
                   <button
                     onClick={() => openDuplicateModal(activeId)}
-                    className="flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all shadow-xs"
+                    className="flex items-center justify-center gap-1 bg-indigo-600 hover:bg-indigo-700 text-white px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-all shadow-xs"
                     title={t('canvas.duplicateDiagram')}
                   >
-                    <Copy size={13} />
-                    <span>{t('canvas.duplicateDiagram')}</span>
+                    <Copy size={12} />
+                    <span>{t('common.duplicate')}</span>
                   </button>
                 </div>
               </div>
@@ -399,6 +416,11 @@ export const CanvasSubToolbar: React.FC<CanvasSubToolbarProps> = ({
                                 >
                                   {diag.title}
                                 </span>
+                                {(diag as any).diagram_mode === 'aio' && (
+                                  <span className="text-[9px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-100 dark:bg-indigo-950/70 px-1 py-0.2 rounded shrink-0">
+                                    AIO
+                                  </span>
+                                )}
                                 {isActive && (
                                   <span className="text-[9px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-100 dark:bg-blue-900/60 px-1 py-0.2 rounded shrink-0">
                                     {t('canvas.activeEditing')}

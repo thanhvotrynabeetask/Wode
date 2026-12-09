@@ -4,6 +4,7 @@ export type CornerSymbol = 'user-action' | 'bot' | 'check' | 'timer' | 'none';
 export type FlowType = 'solid' | 'dashed' | 'dotted';
 export type NodeKind = 'standard' | 'storage' | 'mediator'; // 'storage' & 'mediator' can freely magnet across swimlanes
 export type BorderSide = 'top' | 'right' | 'bottom' | 'left';
+export type DiagramMode = 'default' | 'aio';
 
 export interface NodeBorderAnchor {
   side: BorderSide;
@@ -138,6 +139,12 @@ export interface DiagramSection {
   id: string;
   title: string;
   order: number;
+  /** Rendering & logic mode: 'default' (multi-swimlane) or 'aio' (single lane sequential) */
+  diagram_mode?: DiagramMode;
+  /** Custom title for the single unified lane in AIO mode */
+  aio_lane_title?: string;
+  /** Custom height (px) for the single unified lane in AIO mode */
+  aio_lane_height?: number;
   roles?: Role[];
   node_palette?: NodeTemplate[];
   frames: Frame[];
@@ -151,6 +158,12 @@ export interface ProjectSchema {
   version: string;
   metadata: ProjectMetadata;
   settings: ProjectSettings;
+  /** Active diagram mode ('default' when omitted, or 'aio') */
+  diagram_mode?: DiagramMode;
+  /** Custom title for the single unified lane in AIO mode */
+  aio_lane_title?: string;
+  /** Custom height (px) for the single unified lane in AIO mode */
+  aio_lane_height?: number;
   roles: Role[];
   node_palette: NodeTemplate[];
   frames: Frame[];

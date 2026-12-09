@@ -76,6 +76,7 @@ export const DiagramCanvas: React.FC = () => {
     clearAllEdgeRoutes,
     setActiveDiagram,
     updateFrameWidth,
+    updateAioLane,
     toggleDiagramLegend,
     updateDiagramLegendItem,
     addCustomLegendItem,
@@ -199,6 +200,8 @@ export const DiagramCanvas: React.FC = () => {
   const layout = useMemo(() => {
     return LayoutEngine.calculate(schema, expandedListings);
   }, [schema, expandedListings]);
+
+  const isActiveAio = (schema.diagram_mode || 'default') === 'aio';
 
   const allInstanceIds = useMemo(() => {
     return layout.nodes.map((n) => n.instanceId);
@@ -591,13 +594,15 @@ export const DiagramCanvas: React.FC = () => {
 
           multiDragState.items.forEach(({ node, nodeStartX, nodeStartY }) => {
             const isSpecial = node.nodeKind === 'storage' || node.nodeKind === 'mediator';
+            const isNodeAio =
+              layout.diagramHeaders.find((d) => d.id === node.diagramId)?.diagramMode === 'aio';
             // Uniformly shift all nodes by effectiveDx to keep exact order and relative spacing!
             const newX = Math.round(nodeStartX + effectiveDx);
 
             let newY = nodeStartY;
             let assignedRoleId: string | undefined = undefined;
 
-            if (!isMulti) {
+            if (!isMulti && !isNodeAio) {
               const diagSwimlanes = node.diagramId
                 ? layout.swimlanes.filter((l) => l.diagramId === node.diagramId)
                 : layout.swimlanes;
@@ -656,7 +661,7 @@ export const DiagramCanvas: React.FC = () => {
         setPan(clamped.x, clamped.y);
       }
     },
-    [isPanning, multiDragState, routeDrag, labelDragState, zoom, setPan, clampPan, layout.swimlanes]
+    [isPanning, multiDragState, routeDrag, labelDragState, zoom, setPan, clampPan, layout.swimlanes, layout.diagramHeaders]
   );
 
   const handleMouseUp = useCallback(() => {
@@ -1324,9 +1329,18 @@ export const DiagramCanvas: React.FC = () => {
                 >
                   {dh.title}
                 </text>
+                {/* AIO Mode Badge on Diagram Header */}
+                {dh.diagramMode === 'aio' && (
+                  <g transform={`translate(${dh.x + 46 + Math.min(dh.title.length * 8, 280)}, ${dh.y + 9})`}>
+                    <rect x={0} y={0} width={34} height={18} rx={9} fill="#6366F1" fillOpacity={isDark ? 0.35 : 0.14} />
+                    <text x={17} y={12.5} textAnchor="middle" fill={isDark ? '#A5B4FC' : '#4F46E5'} fontSize={9.5} fontWeight={700}>
+                      AIO
+                    </text>
+                  </g>
+                )}
                 {/* Frame & Node count summary */}
                 <text
-                  x={dh.x + 48 + Math.min(dh.title.length * 8.5, 320)}
+                  x={dh.x + (dh.diagramMode === 'aio' ? 88 : 48) + Math.min(dh.title.length * 8.5, 320)}
                   y={dh.y + 22}
                   fill={isDark ? '#94A3B8' : '#64748B'}
                   fontSize={11}
@@ -1358,7 +1372,13 @@ export const DiagramCanvas: React.FC = () => {
           <SwimlaneRenderer
             swimlanes={layout.swimlanes}
             isDark={isDark}
-            onUpdateLaneSize={(roleId, height) => updateRole(roleId, { custom_height: height })}
+            onUpdateLaneSize={(roleId, height) => {
+              if (roleId === '__aio__') {
+                updateAioLane({ aio_lane_height: height });
+              } else {
+                updateRole(roleId, { custom_height: height });
+              }
+            }}
             onSelectDiagram={(diagId) => setActiveDiagram(diagId)}
             onMoveRole={(roleId, direction) => {
               moveRole(roleId, direction);
@@ -1646,7 +1666,11 @@ export const DiagramCanvas: React.FC = () => {
           <div className={`backdrop-blur-xs border rounded-lg px-2.5 py-1 shadow-xs text-[11px] flex items-center gap-2 ${
             isDark ? 'bg-slate-900/90 border-slate-800 text-slate-400' : 'bg-white/90 border-gray-200/90 text-gray-500'
           }`}>
-            <span><strong>{schema.roles.length}</strong> {t('canvas.statusLanes', { count: '' }).trim()}</span>
+            {isActiveAio ? (
+              <span className="font-semibold text-indigo-600 dark:text-indigo-400">AIO (1 Lane)</span>
+            ) : (
+              <span><strong>{schema.roles.length}</strong> {t('canvas.statusLanes', { count: '' }).trim()}</span>
+            )}
             {schema.frames.length > 0 && (
               <>
                 <span>•</span>
@@ -1674,14 +1698,19 @@ export const DiagramCanvas: React.FC = () => {
         toNode={toNode}
         fromNodeTitle={fromNode?.title || t('canvas.sourceNodeFallback')}
         toNodeTitle={toNode?.title || t('canvas.targetNodeFallback')}
+        isAioMode={isActiveAio}
         onSave={handleSaveEdge}
-        onDelete={() => {
-          if (editingEdge) {
-            removeEdge(editingEdge.fromInstanceId, editingEdge.toInstanceId);
-            addToast('info', t('canvas.deleteEdgeSuccess') || 'Đã xóa đường nối');
-            setEditingEdge(null);
-          }
-        }}
+        onDelete={
+          isActiveAio
+            ? undefined
+            : () => {
+                if (editingEdge) {
+                  removeEdge(editingEdge.fromInstanceId, editingEdge.toInstanceId);
+                  addToast('info', t('canvas.deleteEdgeSuccess') || 'Đã xóa đường nối');
+                  setEditingEdge(null);
+                }
+              }
+        }
         onResetLabelPosition={() => {
           if (editingEdge) {
             updateEdgeConfig(editingEdge.fromInstanceId, editingEdge.toInstanceId, {
@@ -1691,15 +1720,23 @@ export const DiagramCanvas: React.FC = () => {
             addToast('info', 'Đã đặt lại vị trí nhãn về mặc định');
           }
         }}
-        onEditRoute={() => {
-          if (editingEdge) setRouteEditKey(editingEdge.routeKey);
-        }}
-        onResetRoute={() => {
-          if (editingEdge) {
-            setEdgeRoute(editingEdge.routeKey, null);
-            addToast('info', t('canvas.routeAutoToast'));
-          }
-        }}
+        onEditRoute={
+          isActiveAio
+            ? undefined
+            : () => {
+                if (editingEdge) setRouteEditKey(editingEdge.routeKey);
+              }
+        }
+        onResetRoute={
+          isActiveAio
+            ? undefined
+            : () => {
+                if (editingEdge) {
+                  setEdgeRoute(editingEdge.routeKey, null);
+                  addToast('info', t('canvas.routeAutoToast'));
+                }
+              }
+        }
       />
 
       {/* Per-Diagram Hybrid Legend Editor Modal */}

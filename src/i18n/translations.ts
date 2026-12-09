@@ -39,6 +39,13 @@ export interface Translations {
     projectNamePlaceholder: string;
     unsavedChangesPrompt: string;
     newProjectConfirm: string;
+    newDefaultMode: string;
+    newDefaultModeDesc: string;
+    newAioMode: string;
+    newAioModeDesc: string;
+    newDefaultTab: string;
+    newAioTab: string;
+    newAioToast: string;
   };
   sidebar: {
     paletteTab: string;
@@ -52,6 +59,10 @@ export interface Translations {
     subtitle: string;
     searchPlaceholder: string;
     addRole: string;
+    addColorGroup: string;
+    editColorGroup: string;
+    colorGroupNameLabel: string;
+    aioModeNotice: string;
     sampleButton: string;
     sampleButtonTitle: string;
     emptyRolesTitle: string;
@@ -224,6 +235,10 @@ export interface Translations {
     diagramsOrderDesc: string;
     appendFile: string;
     newBlankDiagram: string;
+    newDefaultShort: string;
+    newAioShort: string;
+    newAioDiagram: string;
+    createdNewAioDiagram: string;
     duplicateDiagram: string;
     sourceDiagram: string;
     duplicateMode: string;
@@ -424,6 +439,13 @@ export const translations: Record<Language, Translations> = {
       projectNamePlaceholder: 'Untitled Workflow',
       unsavedChangesPrompt: 'You have unsaved changes. Do you want to save before proceeding?',
       newProjectConfirm: 'Create new project? Any unsaved changes in current diagram will be lost.',
+      newDefaultMode: 'Default Diagram (Multi-Swimlane)',
+      newDefaultModeDesc: 'Traditional cross-functional swimlane workflow',
+      newAioMode: 'AIO Diagram (All-In-One)',
+      newAioModeDesc: 'Single lane • Color-coded groups • Straight L→R path',
+      newDefaultTab: 'New Default Tab (Swimlane)',
+      newAioTab: 'New AIO Tab (All-In-One)',
+      newAioToast: 'Created new AIO (All-In-One) diagram',
     },
     sidebar: {
       paletteTab: 'Palette',
@@ -437,6 +459,10 @@ export const translations: Record<Language, Translations> = {
       subtitle: 'Define participant roles and node templates',
       searchPlaceholder: 'Search roles or tasks...',
       addRole: 'Add Role',
+      addColorGroup: 'Add Color Group',
+      editColorGroup: 'Edit Color Group',
+      colorGroupNameLabel: 'Color Group Name',
+      aioModeNotice: 'AIO Mode (1 Lane): Groups use distinct colors on a single unified lane with a straight left-to-right path.',
       sampleButton: 'Sample',
       sampleButtonTitle: 'Load sample starter data',
       emptyRolesTitle: 'No participant roles yet',
@@ -609,6 +635,10 @@ export const translations: Record<Language, Translations> = {
       diagramsOrderDesc: 'Diagrams stacked top-to-bottom on canvas',
       appendFile: 'Append File',
       newBlankDiagram: 'New Blank Diagram',
+      newDefaultShort: 'Default',
+      newAioShort: 'AIO',
+      newAioDiagram: 'New AIO Diagram (1 Lane)',
+      createdNewAioDiagram: 'Added a new AIO (All-In-One) diagram below!',
       duplicateDiagram: 'Duplicate Diagram',
       sourceDiagram: 'Source Diagram to Duplicate',
       duplicateMode: 'Duplicate Mode',
@@ -808,6 +838,13 @@ export const translations: Record<Language, Translations> = {
       projectNamePlaceholder: 'Sơ đồ quy trình chưa đặt tên',
       unsavedChangesPrompt: 'Bạn có thay đổi chưa lưu. Bạn có muốn lưu trước khi tiếp tục không?',
       newProjectConfirm: 'Tạo dự án mới? Mọi thay đổi chưa lưu trên sơ đồ hiện tại sẽ bị mất.',
+      newDefaultMode: 'Sơ đồ Mặc định (Đa làn Swimlane)',
+      newDefaultModeDesc: 'Phân làn bơi theo vai trò như truyền thống',
+      newAioMode: 'Sơ đồ AIO (All In One — 1 Làn)',
+      newAioModeDesc: '1 làn duy nhất • Phân nhóm màu • Đường thẳng trái → phải',
+      newDefaultTab: 'Tab Mặc định (Swimlane)',
+      newAioTab: 'Tab AIO (All-In-One 1 Làn)',
+      newAioToast: 'Đã tạo sơ đồ AIO (All In One) mới',
     },
     sidebar: {
       paletteTab: 'Kho Nhiệm Vụ',
@@ -821,6 +858,10 @@ export const translations: Record<Language, Translations> = {
       subtitle: 'Quản lý các làn bơi và nhiệm vụ mẫu',
       searchPlaceholder: 'Tìm vai trò hoặc nhiệm vụ...',
       addRole: 'Thêm Vai Trò',
+      addColorGroup: 'Thêm Nhóm Màu',
+      editColorGroup: 'Sửa Nhóm Màu',
+      colorGroupNameLabel: 'Tên Nhóm Màu',
+      aioModeNotice: 'Chế độ AIO (1 Làn): Các nhóm dùng màu sắc để phân biệt trên cùng 1 làn duy nhất, nối thẳng từ trái sang phải.',
       sampleButton: 'Mẫu',
       sampleButtonTitle: 'Khởi tạo dữ liệu mẫu',
       emptyRolesTitle: 'Chưa có vai trò nào',
@@ -993,6 +1034,10 @@ export const translations: Record<Language, Translations> = {
       diagramsOrderDesc: 'Sơ đồ xếp theo thứ tự từ trên xuống dưới trên Canvas',
       appendFile: 'Ghép file',
       newBlankDiagram: 'Tạo sơ đồ trống mới',
+      newDefaultShort: 'Mặc định',
+      newAioShort: 'AIO',
+      newAioDiagram: 'Tạo sơ đồ AIO mới (1 Làn)',
+      createdNewAioDiagram: 'Đã thêm sơ đồ AIO (All In One) mới bên dưới!',
       duplicateDiagram: 'Nhân bản Sơ đồ',
       sourceDiagram: 'Sơ đồ gốc cần nhân bản',
       duplicateMode: 'Chế độ nhân bản',

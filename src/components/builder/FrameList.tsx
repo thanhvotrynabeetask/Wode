@@ -24,6 +24,7 @@ export const FrameList: React.FC = () => {
 
   const { selection, setSelectedFrame, setSelectedInstance, addToast } = useUIStore();
   const { t } = useTranslation();
+  const isAioMode = (schema.diagram_mode || 'default') === 'aio';
 
   const [deleteConfirmFrameId, setDeleteConfirmFrameId] = useState<string | null>(null);
 
@@ -145,6 +146,7 @@ export const FrameList: React.FC = () => {
               nodeTemplates={schema.node_palette}
               roles={schema.roles}
               selectedInstanceId={selection.selectedInstanceId}
+              isAioMode={isAioMode}
               onSelectFrame={() => setSelectedFrame(frame.frame_id)}
               onSelectInstance={(instanceId) => setSelectedInstance(instanceId)}
               onUpdateTitle={(title) => updateFrameTitle(frame.frame_id, title)}

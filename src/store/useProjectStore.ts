@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { ProjectSchema, Role, NodeTemplate, Frame, NodeInstance, EdgeConfig, NodeBorderAnchor, EdgeRoute, DiagramSection, TabSession, LegendItem, LegendConfig } from '../types/schema';
+import { ProjectSchema, Role, NodeTemplate, Frame, NodeInstance, EdgeConfig, NodeBorderAnchor, EdgeRoute, DiagramSection, TabSession, LegendItem, LegendConfig, DiagramMode } from '../types/schema';
 import { LayoutEngine, LayoutNode, LayoutFrameOverlay } from '../services/LayoutEngine';
 import { resolveDiagramLegend } from '../services/LegendService';
 
@@ -17,7 +17,7 @@ interface ProjectState {
   // Multi-Tab Session Management (Separates User from MCP Agent)
   tabs: TabSession[];
   activeTabId: string;
-  createTab: (title?: string, type?: 'user' | 'agent', initialSchema?: ProjectSchema) => string;
+  createTab: (title?: string, type?: 'user' | 'agent', initialSchema?: ProjectSchema, mode?: DiagramMode) => string;
   switchTab: (tabId: string) => void;
   closeTab: (tabId: string) => void;
   renameTab: (tabId: string, newTitle: string) => void;
@@ -44,9 +44,10 @@ interface ProjectState {
   ) => { addedCount: number; firstTitle: string };
   splitDiagramToTab: (diagramId: string) => string | null;
   splitAllDiagramsToTabs: () => number;
-  newProject: () => void;
+  newProject: (mode?: DiagramMode) => void;
   markClean: () => void;
   setHorizontalSpacing: (spacing: number) => void;
+  updateAioLane: (updates: { aio_lane_title?: string; aio_lane_height?: number }) => void;
 
   // Roles
   addRole: (name: string, color: string) => void;
@@ -111,7 +112,7 @@ interface ProjectState {
   clearAllEdgeRoutes: () => void;
 
   // Multi-Diagram support
-  addDiagram: (title?: string) => string;
+  addDiagram: (title?: string, mode?: DiagramMode) => string;
   duplicateDiagram: (options?: {
     sourceDiagramId?: string;
     title?: string;
@@ -146,11 +147,17 @@ interface ProjectState {
   getUsageCount: (baseId: string) => number;
 }
 
-const createEmptySchema = (): ProjectSchema => {
+const createEmptySchema = (mode: DiagramMode = 'default'): ProjectSchema => {
+  const isAio = mode === 'aio';
+  const defaultAioRoles: Role[] = isAio
+    ? [{ id: generateRoleId(), name: 'Nhóm chung', color: '#3B82F6' }]
+    : [];
+
   const initialDiagram: DiagramSection = {
     id: 'diag_1',
-    title: 'Diagram 1',
+    title: isAio ? 'AIO Diagram 1' : 'Diagram 1',
     order: 1,
+    ...(isAio ? { diagram_mode: 'aio' as const, aio_lane_title: 'All In One', roles: defaultAioRoles } : {}),
     frames: [],
     nodes: [],
     edges_config: [],
@@ -159,14 +166,15 @@ const createEmptySchema = (): ProjectSchema => {
   return {
     version: APP_VERSION,
     metadata: {
-      project_name: 'Untitled Project',
+      project_name: isAio ? 'Untitled AIO Project' : 'Untitled Project',
       updated_at: formatISOTimestamp(),
     },
     settings: {
       workspace_path: '',
       horizontal_spacing: 40,
     },
-    roles: [],
+    ...(isAio ? { diagram_mode: 'aio' as const, aio_lane_title: 'All In One' } : {}),
+    roles: defaultAioRoles,
     node_palette: [],
     frames: [],
     nodes: [],
@@ -186,6 +194,9 @@ export function syncActiveDiagramToDiagrams(schema: ProjectSchema): DiagramSecti
             id: activeId,
             title: schema.metadata?.project_name || 'Diagram 1',
             order: 1,
+            ...(schema.diagram_mode ? { diagram_mode: schema.diagram_mode } : {}),
+            ...(schema.aio_lane_title ? { aio_lane_title: schema.aio_lane_title } : {}),
+            ...(schema.aio_lane_height !== undefined ? { aio_lane_height: schema.aio_lane_height } : {}),
             roles: schema.roles || [],
             node_palette: schema.node_palette || [],
             frames: schema.frames || [],
@@ -199,6 +210,9 @@ export function syncActiveDiagramToDiagrams(schema: ProjectSchema): DiagramSecti
     if (diag.id === activeId) {
       return {
         ...diag,
+        ...(schema.diagram_mode ? { diagram_mode: schema.diagram_mode } : {}),
+        ...(schema.aio_lane_title !== undefined ? { aio_lane_title: schema.aio_lane_title } : {}),
+        ...(schema.aio_lane_height !== undefined ? { aio_lane_height: schema.aio_lane_height } : {}),
         roles: schema.roles || [],
         node_palette: schema.node_palette || [],
         frames: schema.frames || [],
@@ -229,6 +243,8 @@ export function updateActiveDiagramInSchema(
     roles?: Role[];
     node_palette?: NodeTemplate[];
     edge_routes?: Record<string, EdgeRoute>;
+    aio_lane_title?: string;
+    aio_lane_height?: number;
   }
 ): ProjectSchema {
   const activeId = schema.active_diagram_id || schema.diagrams?.[0]?.id || 'diag_1';
@@ -240,6 +256,9 @@ export function updateActiveDiagramInSchema(
             id: activeId,
             title: schema.metadata?.project_name || 'Diagram 1',
             order: 1,
+            ...(schema.diagram_mode ? { diagram_mode: schema.diagram_mode } : {}),
+            ...(schema.aio_lane_title ? { aio_lane_title: schema.aio_lane_title } : {}),
+            ...(schema.aio_lane_height !== undefined ? { aio_lane_height: schema.aio_lane_height } : {}),
             roles: schema.roles || [],
             node_palette: schema.node_palette || [],
             frames: schema.frames || [],
@@ -259,6 +278,8 @@ export function updateActiveDiagramInSchema(
         ...(updates.roles !== undefined ? { roles: updates.roles } : {}),
         ...(updates.node_palette !== undefined ? { node_palette: updates.node_palette } : {}),
         ...(updates.edge_routes !== undefined ? { edge_routes: updates.edge_routes } : {}),
+        ...(updates.aio_lane_title !== undefined ? { aio_lane_title: updates.aio_lane_title } : {}),
+        ...(updates.aio_lane_height !== undefined ? { aio_lane_height: updates.aio_lane_height } : {}),
       };
     }
     return d;
@@ -295,6 +316,9 @@ const normalizeLoadedSchema = (raw: ProjectSchema, fallbackTitle?: string): Proj
         id: 'diag_1',
         title: baseTitle,
         order: 1,
+        ...(raw.diagram_mode ? { diagram_mode: raw.diagram_mode } : {}),
+        ...(raw.aio_lane_title ? { aio_lane_title: raw.aio_lane_title } : {}),
+        ...(raw.aio_lane_height !== undefined ? { aio_lane_height: raw.aio_lane_height } : {}),
         roles: raw.roles || [],
         node_palette: raw.node_palette || [],
         frames: raw.frames || [],
@@ -305,18 +329,39 @@ const normalizeLoadedSchema = (raw: ProjectSchema, fallbackTitle?: string): Proj
       },
     ];
   } else {
-    diagrams = diagrams.map((d, idx) => ({
-      ...d,
-      title: d.title || (idx === 0 ? baseTitle : `Diagram ${idx + 1}`),
-      order: d.order || idx + 1,
-      roles: d.roles || [],
-      node_palette: d.node_palette || [],
-      frames: d.frames || [],
-      nodes: d.nodes || [],
-      edges_config: d.edges_config || [],
-      edge_routes: d.edge_routes || {},
-      legend: d.legend ?? (idx === 0 ? raw.legend : undefined),
-    }));
+    diagrams = diagrams.map((d, idx) => {
+      const isFallbackSource = d.id === (raw.active_diagram_id || diagrams![0].id) || (idx === 0 && !raw.active_diagram_id);
+      return {
+        ...d,
+        title: d.title || (idx === 0 ? baseTitle : `Diagram ${idx + 1}`),
+        order: d.order || idx + 1,
+        diagram_mode: d.diagram_mode ?? (idx === 0 ? raw.diagram_mode : undefined),
+        aio_lane_title: d.aio_lane_title ?? (idx === 0 ? raw.aio_lane_title : undefined),
+        aio_lane_height: d.aio_lane_height ?? (idx === 0 ? raw.aio_lane_height : undefined),
+        roles: d.roles && d.roles.length > 0 ? d.roles : (isFallbackSource ? raw.roles || [] : []),
+        node_palette:
+          d.node_palette && d.node_palette.length > 0
+            ? d.node_palette
+            : isFallbackSource
+            ? raw.node_palette || []
+            : [],
+        frames: d.frames && d.frames.length > 0 ? d.frames : (isFallbackSource ? raw.frames || [] : []),
+        nodes: d.nodes && d.nodes.length > 0 ? d.nodes : (isFallbackSource ? raw.nodes || [] : []),
+        edges_config:
+          d.edges_config && d.edges_config.length > 0
+            ? d.edges_config
+            : isFallbackSource
+            ? raw.edges_config || []
+            : [],
+        edge_routes:
+          d.edge_routes && Object.keys(d.edge_routes).length > 0
+            ? d.edge_routes
+            : isFallbackSource
+            ? raw.edge_routes || {}
+            : {},
+        legend: d.legend ?? (idx === 0 ? raw.legend : undefined),
+      };
+    });
   }
   const activeId = raw.active_diagram_id || diagrams[0].id;
   const activeDiagram = diagrams.find((d) => d.id === activeId) || diagrams[0];
@@ -331,6 +376,9 @@ const normalizeLoadedSchema = (raw: ProjectSchema, fallbackTitle?: string): Proj
       workspace_path: raw.settings?.workspace_path ?? '',
       horizontal_spacing: raw.settings?.horizontal_spacing,
     },
+    diagram_mode: activeDiagram.diagram_mode,
+    aio_lane_title: activeDiagram.aio_lane_title,
+    aio_lane_height: activeDiagram.aio_lane_height,
     roles: activeDiagram.roles || [],
     node_palette: activeDiagram.node_palette || [],
     diagrams,
@@ -348,7 +396,8 @@ const remapDiagramSection = (
   fallbackRoles: Role[],
   fallbackPalette: NodeTemplate[],
   order: number,
-  fallbackTitle: string
+  fallbackTitle: string,
+  preserveLayoutCoords = false
 ): DiagramSection => {
   const newDiagId = generateDiagramId();
   const frameIdMap = new Map<string, string>();
@@ -359,6 +408,9 @@ const remapDiagramSection = (
     (f.nodes || []).forEach((n) => {
       instanceIdMap.set(n.instance_id, generateInstanceId(n.base_id));
     });
+  });
+  (diag.nodes || []).forEach((n) => {
+    instanceIdMap.set(n.instance_id, generateInstanceId(n.base_id));
   });
 
   const remappedFrames: Frame[] = (diag.frames || []).map((f, fIdx) => {
@@ -371,7 +423,7 @@ const remapDiagramSection = (
     const remappedNodes: NodeInstance[] = (f.nodes || []).map((n) => ({
       ...n,
       instance_id: instanceIdMap.get(n.instance_id) || generateInstanceId(n.base_id),
-      custom_y: undefined,
+      custom_y: preserveLayoutCoords ? n.custom_y : undefined,
     }));
 
     const remappedEdges: EdgeConfig[] = (f.edges_config || [])
@@ -392,6 +444,20 @@ const remapDiagramSection = (
     };
   });
 
+  const remappedStandaloneNodes: NodeInstance[] = (diag.nodes || []).map((n) => ({
+    ...n,
+    instance_id: instanceIdMap.get(n.instance_id) || generateInstanceId(n.base_id),
+    custom_y: preserveLayoutCoords ? n.custom_y : undefined,
+  }));
+
+  const remappedDiagramEdges: EdgeConfig[] = (diag.edges_config || [])
+    .filter((e) => instanceIdMap.has(e.from_instance) && instanceIdMap.has(e.to_instance))
+    .map((e) => ({
+      ...e,
+      from_instance: instanceIdMap.get(e.from_instance)!,
+      to_instance: instanceIdMap.get(e.to_instance)!,
+    }));
+
   const remappedRoutes: Record<string, EdgeRoute> = {};
   if (diag.edge_routes) {
     Object.entries(diag.edge_routes).forEach(([key, route]) => {
@@ -400,6 +466,12 @@ const remapDiagramSection = (
         remappedRoutes[`${instanceIdMap.get(parts[0])!}>${instanceIdMap.get(parts[1])!}`] = {
           sourceAnchor: route.sourceAnchor,
           targetAnchor: route.targetAnchor,
+          ...(preserveLayoutCoords && route.waypoints
+            ? { waypoints: route.waypoints.map((p) => ({ ...p })) }
+            : {}),
+          ...(preserveLayoutCoords && route.labelPosition
+            ? { labelPosition: { ...route.labelPosition } }
+            : {}),
         };
       }
     });
@@ -415,11 +487,14 @@ const remapDiagramSection = (
     id: newDiagId,
     title: diag.title || fallbackTitle,
     order,
+    ...(diag.diagram_mode ? { diagram_mode: diag.diagram_mode } : {}),
+    ...(diag.aio_lane_title ? { aio_lane_title: diag.aio_lane_title } : {}),
+    ...(diag.aio_lane_height !== undefined ? { aio_lane_height: diag.aio_lane_height } : {}),
     roles: diagRoles,
     node_palette: diagPalette,
     frames: remappedFrames,
-    nodes: diag.nodes || [],
-    edges_config: diag.edges_config || [],
+    nodes: remappedStandaloneNodes,
+    edges_config: remappedDiagramEdges,
     edge_routes: remappedRoutes,
     legend: diag.legend ? JSON.parse(JSON.stringify(diag.legend)) : undefined,
   };
@@ -447,6 +522,9 @@ const diagramSectionToSchema = (diag: DiagramSection, settings?: ProjectSchema['
       workspace_path: settings?.workspace_path ?? '',
       horizontal_spacing: settings?.horizontal_spacing ?? 40,
     },
+    diagram_mode: singleDiag.diagram_mode,
+    aio_lane_title: singleDiag.aio_lane_title,
+    aio_lane_height: singleDiag.aio_lane_height,
     roles: singleDiag.roles || [],
     node_palette: singleDiag.node_palette || [],
     frames: singleDiag.frames,
@@ -525,11 +603,17 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
     tabs: initialTabs,
     activeTabId: defaultTabId,
 
-    createTab: (title, type = 'user', initialSchema) => {
+    createTab: (title, type = 'user', initialSchema, mode = 'default') => {
       const newId = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const schema = initialSchema || createEmptySchema();
+      const schema = initialSchema || createEmptySchema(mode);
       const currentTabs = get().tabs;
-      const newTitle = title || (type === 'agent' ? '🤖 Agent Session' : `Workspace ${currentTabs.length + 1}`);
+      const newTitle =
+        title ||
+        (type === 'agent'
+          ? '🤖 Agent Session'
+          : mode === 'aio'
+          ? `AIO Workspace ${currentTabs.length + 1}`
+          : `Workspace ${currentTabs.length + 1}`);
 
       const newTab: TabSession = {
         id: newId,
@@ -657,7 +741,8 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
     },
 
     clearCanvas: () => {
-      const empty = createEmptySchema();
+      const currentMode = get().schema.diagram_mode || 'default';
+      const empty = createEmptySchema(currentMode);
       set((s) => ({
         past: pushHistory(s.past, s.schema),
         future: [],
@@ -836,13 +921,15 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
         const incomingRoles = norm.roles || [];
         const incomingPalette = norm.node_palette || [];
         (norm.diagrams || []).forEach((diag, diagIdx) => {
+          const nextOrder = order++;
           collected.push(
             remapDiagramSection(
               diag,
               incomingRoles,
               incomingPalette,
-              order++,
-              diag.title || (diagIdx === 0 ? fallbackTitle : `${fallbackTitle} #${diagIdx + 1}`)
+              nextOrder,
+              diag.title || (diagIdx === 0 ? fallbackTitle : `${fallbackTitle} #${diagIdx + 1}`),
+              nextOrder === 1
             )
           );
         });
@@ -856,10 +943,11 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
       const remapped = extractDiagramsFromItems(1);
       const firstDiag = remapped[0];
       const baseSettings = items[0].schema.settings || s.schema.settings;
+      const singleFileProjectName =
+        items.length === 1 ? items[0].schema.metadata?.project_name : undefined;
       const combinedTitle =
-        remapped.length > 1
-          ? `${firstDiag.title} (+${remapped.length - 1})`
-          : firstDiag.title;
+        singleFileProjectName ||
+        (remapped.length > 1 ? `${firstDiag.title} (+${remapped.length - 1})` : firstDiag.title);
 
       const combinedSchema: ProjectSchema = {
         version: APP_VERSION,
@@ -871,12 +959,16 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
           workspace_path: baseSettings?.workspace_path ?? '',
           horizontal_spacing: baseSettings?.horizontal_spacing ?? 40,
         },
+        diagram_mode: firstDiag.diagram_mode,
+        aio_lane_title: firstDiag.aio_lane_title,
+        aio_lane_height: firstDiag.aio_lane_height,
         roles: firstDiag.roles || [],
         node_palette: firstDiag.node_palette || [],
         frames: firstDiag.frames || [],
         nodes: firstDiag.nodes || [],
         edges_config: firstDiag.edges_config || [],
         edge_routes: firstDiag.edge_routes || {},
+        legend: firstDiag.legend,
         diagrams: remapped,
         active_diagram_id: firstDiag.id,
       };
@@ -941,6 +1033,9 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
         ...s.schema,
         diagrams: allDiagrams,
         active_diagram_id: firstAdded.id,
+        diagram_mode: firstAdded.diagram_mode,
+        aio_lane_title: firstAdded.aio_lane_title,
+        aio_lane_height: firstAdded.aio_lane_height,
         roles: firstAdded.roles || [],
         node_palette: firstAdded.node_palette || [],
         frames: firstAdded.frames,
@@ -972,6 +1067,9 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
       ...s.schema,
       diagrams: remaining,
       active_diagram_id: nextActiveInSource.id,
+      diagram_mode: nextActiveInSource.diagram_mode,
+      aio_lane_title: nextActiveInSource.aio_lane_title,
+      aio_lane_height: nextActiveInSource.aio_lane_height,
       roles: nextActiveInSource.roles || [],
       node_palette: nextActiveInSource.node_palette || [],
       frames: nextActiveInSource.frames || [],
@@ -1065,7 +1163,7 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
     return currentDiagrams.length;
   },
 
-  newProject: () => set({ schema: createEmptySchema(), past: [], future: [], isDirty: false, currentFilePath: null }),
+  newProject: (mode = 'default') => set({ schema: createEmptySchema(mode), past: [], future: [], isDirty: false, currentFilePath: null }),
 
   markClean: () => set({ isDirty: false }),
 
@@ -1080,6 +1178,14 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
           horizontal_spacing: spacing,
         },
       },
+      isDirty: true,
+    })),
+
+  updateAioLane: (updates) =>
+    set((s) => ({
+      past: pushHistory(s.past, s.schema),
+      future: [],
+      schema: updateActiveDiagramInSchema(s.schema, updates),
       isDirty: true,
     })),
 
@@ -2114,16 +2220,21 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
     }),
 
   // Multi-Diagram support
-  addDiagram: (title) => {
+  addDiagram: (title, mode = 'default') => {
     const s = get();
     const currentDiagrams = syncActiveDiagramToDiagrams(s.schema);
     const newId = generateDiagramId();
     const newOrder = currentDiagrams.length + 1;
+    const isAio = mode === 'aio';
+    const initialRoles: Role[] = isAio
+      ? [{ id: generateRoleId(), name: 'Nhóm chung', color: '#3B82F6' }]
+      : [];
     const newDiagram: DiagramSection = {
       id: newId,
-      title: title?.trim() || `Diagram ${newOrder}`,
+      title: title?.trim() || (isAio ? `AIO Diagram ${newOrder}` : `Diagram ${newOrder}`),
       order: newOrder,
-      roles: [], // Sơ đồ mới hoàn toàn: không nhân bản swimlane cũ
+      ...(isAio ? { diagram_mode: 'aio' as const, aio_lane_title: 'All In One' } : {}),
+      roles: initialRoles, // Sơ đồ mới hoàn toàn: không nhân bản swimlane cũ
       node_palette: [], // Bảng mẫu mới trống hoàn toàn
       frames: [], // Frame là tùy chọn: mặc định không tạo sẵn frame
       nodes: [],
@@ -2138,7 +2249,10 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
         ...s.schema,
         diagrams: updatedDiagrams,
         active_diagram_id: newId,
-        roles: [],
+        diagram_mode: isAio ? 'aio' : undefined,
+        aio_lane_title: isAio ? 'All In One' : undefined,
+        aio_lane_height: undefined,
+        roles: initialRoles,
         node_palette: [],
         frames: [],
         nodes: [],
@@ -2185,6 +2299,8 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
     });
 
     let newFrames: Frame[] = [];
+    let newStandaloneNodes: NodeInstance[] = [];
+    let newDiagramEdges: EdgeConfig[] = [];
     const newRoutes: Record<string, EdgeRoute> = {};
 
     if (duplicateContent) {
@@ -2197,6 +2313,9 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
         f.nodes.forEach((n) => {
           instanceIdMap.set(n.instance_id, generateInstanceId(templateIdMap.get(n.base_id) || n.base_id));
         });
+      });
+      (source.nodes || []).forEach((n) => {
+        instanceIdMap.set(n.instance_id, generateInstanceId(templateIdMap.get(n.base_id) || n.base_id));
       });
 
       newFrames = source.frames.map((f, fIdx) => {
@@ -2231,6 +2350,22 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
           edges_config: remappedEdges,
         };
       });
+
+      newStandaloneNodes = (source.nodes || []).map((n) => ({
+        ...n,
+        instance_id: instanceIdMap.get(n.instance_id) || generateInstanceId(n.base_id),
+        base_id: templateIdMap.get(n.base_id) || n.base_id,
+        assigned_role_id: n.assigned_role_id ? (roleIdMap.get(n.assigned_role_id) || n.assigned_role_id) : undefined,
+        custom_y: undefined,
+      }));
+
+      newDiagramEdges = (source.edges_config || [])
+        .filter((e) => instanceIdMap.has(e.from_instance) && instanceIdMap.has(e.to_instance))
+        .map((e) => ({
+          ...e,
+          from_instance: instanceIdMap.get(e.from_instance)!,
+          to_instance: instanceIdMap.get(e.to_instance)!,
+        }));
 
       // Remap edge routes
       if (source.edge_routes) {
@@ -2267,9 +2402,14 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
       id: newId,
       title: newTitle,
       order: newOrder,
+      ...(source.diagram_mode ? { diagram_mode: source.diagram_mode } : {}),
+      ...(source.aio_lane_title ? { aio_lane_title: source.aio_lane_title } : {}),
+      ...(source.aio_lane_height !== undefined ? { aio_lane_height: source.aio_lane_height } : {}),
       roles: newRoles,
       node_palette: newPalette,
       frames: newFrames,
+      nodes: newStandaloneNodes,
+      edges_config: newDiagramEdges,
       edge_routes: newRoutes,
     };
 
@@ -2281,9 +2421,14 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
         ...s.schema,
         diagrams: updatedDiagrams,
         active_diagram_id: newId,
+        diagram_mode: newDiagram.diagram_mode,
+        aio_lane_title: newDiagram.aio_lane_title,
+        aio_lane_height: newDiagram.aio_lane_height,
         roles: newRoles,
         node_palette: newPalette,
         frames: newFrames,
+        nodes: newStandaloneNodes,
+        edges_config: newDiagramEdges,
         edge_routes: newRoutes,
       },
       isDirty: true,
@@ -2309,6 +2454,9 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
         ...s.schema,
         diagrams: remaining,
         active_diagram_id: nextActive.id,
+        diagram_mode: nextActive.diagram_mode,
+        aio_lane_title: nextActive.aio_lane_title,
+        aio_lane_height: nextActive.aio_lane_height,
         roles: nextActive.roles || [],
         node_palette: nextActive.node_palette || [],
         frames: nextActive.frames,
@@ -2392,6 +2540,9 @@ export const useProjectStore = create<ProjectState>()((setOriginal, get) => {
         ...s.schema,
         diagrams: currentDiagrams,
         active_diagram_id: diagramId,
+        diagram_mode: target.diagram_mode,
+        aio_lane_title: target.aio_lane_title,
+        aio_lane_height: target.aio_lane_height,
         roles: target.roles || [],
         node_palette: target.node_palette || [],
         frames: target.frames || [],

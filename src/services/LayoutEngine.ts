@@ -11,8 +11,10 @@ import {
   NodeInstance,
   EdgeConfig,
   LegendItem,
+  DiagramMode,
 } from '../types/schema';
 import { resolveDiagramLegend } from './LegendService';
+import { AIOLayoutEngine } from './AIOLayoutEngine';
 import { CANVAS_DEFAULTS } from '../utils/constants';
 import { NODE_KIND_META } from '../utils/nodeKind';
 import {
@@ -72,6 +74,7 @@ export interface LayoutDiagramHeader {
   frameCount: number;
   nodeCount: number;
   isActive: boolean;
+  diagramMode?: DiagramMode;
 }
 
 export interface LayoutNode {
@@ -129,6 +132,7 @@ export interface LayoutSwimlane {
   height: number;
   width: number;
   isEmptyPlaceholder?: boolean;
+  isSingleAioLane?: boolean;
 }
 
 export interface LayoutFrameOverlay {
@@ -189,6 +193,9 @@ function getDiagramList(schema: ProjectSchema): DiagramSection[] {
       if (diag.id === activeId) {
         return {
           ...diag,
+          ...(schema.diagram_mode ? { diagram_mode: schema.diagram_mode } : {}),
+          ...(schema.aio_lane_title !== undefined ? { aio_lane_title: schema.aio_lane_title } : {}),
+          ...(schema.aio_lane_height !== undefined ? { aio_lane_height: schema.aio_lane_height } : {}),
           roles: schema.roles || [],
           node_palette: schema.node_palette || [],
           frames: schema.frames || [],
@@ -215,6 +222,9 @@ function getDiagramList(schema: ProjectSchema): DiagramSection[] {
       id: schema.active_diagram_id || 'diag_1',
       title: schema.metadata?.project_name || 'Diagram 1',
       order: 1,
+      diagram_mode: schema.diagram_mode,
+      aio_lane_title: schema.aio_lane_title,
+      aio_lane_height: schema.aio_lane_height,
       roles: schema.roles || [],
       node_palette: schema.node_palette || [],
       frames: schema.frames || [],
@@ -303,6 +313,28 @@ export class LayoutEngine {
     let maxContentWidthAcrossAll = 1100;
 
     diagrams.forEach((diag) => {
+      if ((diag.diagram_mode || 'default') === 'aio') {
+        const aioOut = AIOLayoutEngine.calculateDiagram({
+          diag,
+          activeDiagramId,
+          currentDiagramTopY,
+          nodeGapX,
+          computeNodeHeight,
+          computeNodeWidth,
+        });
+        diagramHeaders.push(aioOut.diagramHeader);
+        swimlanes.push(aioOut.swimlane);
+        frameOverlays.push(...aioOut.frames);
+        layoutNodes.push(...aioOut.nodes);
+        layoutEdges.push(...aioOut.edges);
+        diagramLegends.push(aioOut.diagramLegend);
+        if (aioOut.contentRightX > maxContentWidthAcrossAll) {
+          maxContentWidthAcrossAll = aioOut.contentRightX;
+        }
+        currentDiagramTopY = aioOut.nextDiagramTopY;
+        return;
+      }
+
       const diagRoles = diag.roles || [];
       const diagTemplates = diag.node_palette || [];
       const templateMap = new Map<string, NodeTemplate>(
